@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { configApi, readConfigError } from "@/lib/config-client";
-import type { ConfigErrorBody, ConfigIssue, EdgeTree } from "@/lib/config-schemas";
+import type { ConfigErrorBody, ConfigIssue, ConfigReview, EdgeTree } from "@/lib/config-schemas";
 import { ChangeList } from "./change-list";
 import { toDriverType } from "./connection-patch";
 import { FailureNotice } from "./failure-notice";
@@ -81,8 +81,14 @@ function IssueList({
   );
 }
 
+/**
+ * Identifica lo que la persona leyó. El hash no alcanza: volver atrás cambia la versión con la que
+ * se compara, pero no el borrador.
+ */
+const revisionOf = (review: ConfigReview) => `${review.base_version}/${review.draft_hash}`;
+
 /** Lo que el central contestó sobre una revisión concreta: no vale para otra. */
-type Verdict = { hash: string; error: ConfigErrorBody };
+type Verdict = { revision: string; error: ConfigErrorBody };
 
 /** El driver que el agente del edge quizá no tenga (se confirma) o no tiene (no se publica). */
 function DriverNotice({
@@ -119,7 +125,34 @@ function DriverNotice({
   );
 }
 
-/** El borrador cambió: hay que volver a leerlo antes de aplicar. */
+/** Conexiones que no informarían lo que pesa la balanza. No es un error, pero hay que confirmarlo. */
+function SimulatedNotice({
+  codes,
+  confirmed,
+  onConfirm,
+}: {
+  codes: string[];
+  confirmed: boolean;
+  onConfirm: (checked: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  if (codes.length === 0) return null;
+  const params = { count: codes.length, codes: codes.join(", ") };
+  return (
+    <div role="alert" className="grid gap-2 rounded-md border border-destructive p-3">
+      <p className="text-sm font-medium break-words text-destructive">
+        {t("config.review.simulated.warning", params)}
+      </p>
+      <ConfirmBox
+        checked={confirmed}
+        onChange={onConfirm}
+        label={t("config.review.simulated.confirm", params)}
+      />
+    </div>
+  );
+}
+
+/** El borrador o la versión vigente cambió: hay que volver a leerlo antes de aplicar. */
 function RedraftNotice({
   checked,
   onChange,
@@ -132,6 +165,21 @@ function RedraftNotice({
     <div role="alert" className="grid gap-2">
       <p className="text-sm font-medium text-destructive">{t("config.review.draftChanged")}</p>
       <ConfirmBox checked={checked} onChange={onChange} label={t("config.review.reread")} />
+    </div>
+  );
+}
+
+function LoadState({ query }: { query: UseQueryResult<ConfigReview> }) {
+  const { t } = useTranslation();
+  if (query.isPending)
+    return <p className="text-sm text-muted-foreground">{t("config.page.loading")}</p>;
+  if (!query.isError) return null;
+  return (
+    <div role="alert" className="grid justify-items-start gap-2 text-sm text-destructive">
+      <p>{t("config.review.loadError")}</p>
+      <Button type="button" size="sm" variant="outline" onClick={() => query.refetch()}>
+        {t("config.review.retry")}
+      </Button>
     </div>
   );
 }
@@ -152,9 +200,11 @@ export function ReviewDialog({
   const [comment, setComment] = useState("");
   const [verdict, setVerdict] = useState<Verdict>();
   const [accepted, setAccepted] = useState<string>();
-  /** Tras `draft_changed` hay que marcar que se leyó la revisión nueva. */
+  const [simulation, setSimulation] = useState<string>();
+  /** Tras `draft_changed` o `version_changed` hay que marcar que se leyó la revisión nueva. */
   const [redraft, setRedraft] = useState(false);
   const [rechecked, setRechecked] = useState<string>();
+  const content = useRef<HTMLDivElement>(null);
   const { busy, failure, write } = useConfigWrite(onLocked);
   const tree = useQuery({ queryKey: treeKey(edge), queryFn: () => configApi.getTree(edge) }).data;
   // Fuera de ["config"] y sin refrescos solos: lo que se lee no puede cambiar bajo el botón.
@@ -167,13 +217,16 @@ export function ReviewDialog({
     refetchOnReconnect: false,
   });
   const review = query.data;
+  const revision = review && revisionOf(review);
 
-  const current = verdict && verdict.hash === review?.draft_hash ? verdict.error : undefined;
+  const current = verdict && verdict.revision === revision ? verdict.error : undefined;
   const issues = current?.code === "invalid_draft" ? current.issues : review?.issues;
   const needsConfirm = current?.code === "confirm_drivers";
-  const confirmed = needsConfirm && accepted === review?.draft_hash;
+  const confirmed = needsConfirm && accepted === revision;
+  const simulated = review?.simulated ?? [];
+  const simulationAccepted = simulation !== undefined && simulation === revision;
   const failed = readConfigError(failure)?.code;
-  const reread = redraft && rechecked === review?.draft_hash;
+  const reread = redraft && rechecked !== undefined && rechecked === revision;
   const canApply =
     !!review &&
     !query.isFetching &&
@@ -183,33 +236,35 @@ export function ReviewDialog({
     !issues?.length &&
     current?.code !== "unsupported_driver" &&
     (!needsConfirm || confirmed) &&
+    (!simulated.length || simulationAccepted) &&
     (!redraft || reread);
 
   async function publish() {
-    if (!review) return;
-    const hash = review.draft_hash;
+    if (!review || !revision) return;
     const result = await write(async () => {
       try {
         return await configApi.publish(edge, {
-          draft_hash: hash,
+          draft_hash: review.draft_hash,
+          base_version: review.base_version,
           comment: comment.trim() || undefined,
           confirm_drivers: confirmed,
         });
       } catch (error) {
+        // El motivo aparece arriba de todo, y quien escribía el comentario está abajo.
+        if (content.current) content.current.scrollTop = 0;
         const body = readConfigError(error);
+        const changed = body?.code === "draft_changed" || body?.code === "version_changed";
         if (
           body &&
           ["confirm_drivers", "unsupported_driver", "invalid_draft"].includes(body.code)
         ) {
-          setVerdict({ hash, error: body });
+          setVerdict({ revision, error: body });
         }
-        if (body?.code === "draft_changed") {
+        if (changed) {
           setRedraft(true);
           setRechecked(undefined);
         }
-        if (body?.code === "draft_changed" || body?.code === "nothing_to_publish") {
-          void query.refetch();
-        }
+        if (changed || body?.code === "nothing_to_publish") void query.refetch();
         throw error;
       }
     });
@@ -233,42 +288,26 @@ export function ReviewDialog({
           <DialogDescription>{t("config.review.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid min-h-0 content-start gap-4 overflow-y-auto">
-          {query.isPending && (
-            <p className="text-sm text-muted-foreground">{t("config.page.loading")}</p>
-          )}
-          {query.isError && (
-            <div role="alert" className="grid justify-items-start gap-2 text-sm text-destructive">
-              <p>{t("config.review.loadError")}</p>
-              <Button type="button" size="sm" variant="outline" onClick={() => query.refetch()}>
-                {t("config.review.retry")}
-              </Button>
-            </div>
-          )}
-          {review && (
-            <>
-              <IssueList issues={issues ?? []} tree={tree} busy={busy} onOpenIssue={onOpenIssue} />
-              <ChangeList changes={review.changes} />
-              <CommentField value={comment} onChange={setComment} />
-            </>
-          )}
-        </div>
-
-        {/* Fuera del área con desplazamiento: los avisos quedan a la vista junto al botón. */}
-        <div className="grid max-h-[40vh] gap-3 overflow-y-auto">
-          <RestartWarning online={tree?.edge.online ?? true} />
+        {/* Un solo desplazamiento, con los avisos primero: a la vista al abrir en cualquier alto. */}
+        <div ref={content} className="-m-1 grid min-h-0 content-start gap-4 overflow-y-auto p-1">
+          <LoadState query={query} />
           {redraft && (
             <RedraftNotice
               checked={reread}
-              onChange={(checked) => setRechecked(checked ? review?.draft_hash : undefined)}
+              onChange={(checked) => setRechecked(checked ? revision : undefined)}
             />
           )}
+          <SimulatedNotice
+            codes={simulated}
+            confirmed={simulationAccepted}
+            onConfirm={(checked) => setSimulation(checked ? revision : undefined)}
+          />
           <DriverNotice
             error={current}
             confirmed={confirmed}
-            onConfirm={(checked) => setAccepted(checked ? review?.draft_hash : undefined)}
+            onConfirm={(checked) => setAccepted(checked ? revision : undefined)}
           />
-          {failed !== "draft_changed" && failed !== "confirm_drivers" && (
+          {!["draft_changed", "version_changed", "confirm_drivers"].includes(failed ?? "") && (
             <FailureNotice
               failure={failure}
               busy={busy}
@@ -278,6 +317,14 @@ export function ReviewDialog({
                 locked: t("config.review.locked"),
               }}
             />
+          )}
+          <RestartWarning online={tree?.edge.online ?? true} />
+          {review && (
+            <>
+              <IssueList issues={issues ?? []} tree={tree} busy={busy} onOpenIssue={onOpenIssue} />
+              <ChangeList changes={review.changes} />
+              <CommentField value={comment} onChange={setComment} />
+            </>
           )}
         </div>
 

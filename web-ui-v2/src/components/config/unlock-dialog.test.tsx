@@ -86,6 +86,21 @@ describe("UnlockDialog", () => {
     expect(alert).not.toHaveTextContent("detalle");
   });
 
+  it.each(["contraseña", "“clave”", "clave\u200b"])(
+    "con la clave «%s» avisa del carácter y no la envía",
+    async (key) => {
+      const fetch = respond({ ok: true });
+      render(<UnlockDialog open onOpenChange={() => {}} />);
+
+      await submit("Muñoz", key);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "La clave tiene un carácter no permitido"
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+
   it("al reabrirse no conserva la clave escrita", async () => {
     const { rerender } = render(<UnlockDialog open onOpenChange={() => {}} />);
     await userEvent.type(screen.getByLabelText("Clave de edición"), "secreta");

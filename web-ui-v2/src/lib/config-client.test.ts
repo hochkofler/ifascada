@@ -165,7 +165,7 @@ const WRITES: Array<[string, string, unknown, () => Promise<unknown>]> = [
     "POST",
     "/api/config/edges/e/publish",
     PUBLISHED,
-    () => configApi.publish("e", { draft_hash: "h", confirm_drivers: false }),
+    () => configApi.publish("e", { draft_hash: "h", base_version: 1, confirm_drivers: false }),
   ],
   [
     "POST",
@@ -232,7 +232,7 @@ describe("lecturas", () => {
     ["/api/config/edges/e", TREE, () => configApi.getTree("e")],
     [
       "/api/config/edges/e/review",
-      { draft_hash: "h", base_version: null, changes: [], issues: [] },
+      { draft_hash: "h", base_version: null, changes: [], issues: [], simulated: [] },
       () => configApi.review("e"),
     ],
     ["/api/config/edges/e/versions", [], () => configApi.versions("e")],
@@ -276,7 +276,7 @@ describe("readConfigError", () => {
     respond(body, 422);
 
     const error = await configApi
-      .publish("e", { draft_hash: "h", confirm_drivers: false })
+      .publish("e", { draft_hash: "h", base_version: 1, confirm_drivers: false })
       .catch((e: unknown) => e);
 
     expect(readConfigError(error)).toEqual(body);

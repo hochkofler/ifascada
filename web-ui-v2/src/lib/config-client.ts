@@ -60,7 +60,13 @@ export type TagPatch = NodePatch & {
   unit?: string | null;
 };
 
-export type PublishRequest = { draft_hash: string; comment?: string; confirm_drivers: boolean };
+export type PublishRequest = {
+  draft_hash: string;
+  /** La versión con la que se comparó la revisión. */
+  base_version: number | null;
+  comment?: string;
+  confirm_drivers: boolean;
+};
 export type RollbackRequest = { version: number; expected_version: number; comment?: string };
 
 type Collection = "connections" | "devices" | "tags";

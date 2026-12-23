@@ -287,7 +287,10 @@ describe("cuando el central rechaza", () => {
     fill("Dirección IP o nombre", "10.0.0.2");
     await press("Guardar");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("La fila cambió.");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Lo que usted escribió se conserva.");
+    // El central no sabe que lo escrito se conserva: su texto pide rehacer el cambio.
+    expect(alert).not.toHaveTextContent("La fila cambió.");
     expect(field("Dirección IP o nombre")).toHaveValue("10.0.0.2");
 
     withConnection({

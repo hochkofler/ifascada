@@ -91,6 +91,7 @@ export const en = {
       yes: "Yes",
       no: "No",
       readOnly: "Read only",
+      simulated: "Simulated",
       noConnections: "This edge has no connections yet.",
       noDevices: "This connection has no devices yet.",
       noTags: "This device has no tags yet.",
@@ -141,6 +142,13 @@ export const en = {
         "The configuration changed while you were reviewing it. Check the changes again, tick the box and press “Apply”.",
       reread: "I checked the new changes",
       applying: "Applying… Wait for the central server to answer.",
+      simulated: {
+        warning_one: "Connection {{codes}} will report SIMULATED weights, not those of the scale.",
+        warning_other:
+          "Connections {{codes}} will report SIMULATED weights, not those of the scale.",
+        confirm_one: "I confirm that {{codes}} must report simulated weights.",
+        confirm_other: "I confirm that {{codes}} must report simulated weights.",
+      },
       drivers: {
         unknown_one:
           "It cannot be checked that the agent of this edge has the driver {{drivers}}. Without it, the agent will not start with this configuration.",
@@ -385,6 +393,9 @@ export const en = {
       submit: "Unlock",
       cancel: "Cancel",
       badKey: "Wrong key",
+      badCharacter: "The key has a character that is not allowed",
+      allowed:
+        "Use only unaccented letters, digits and common symbols. If you pasted it, type it by hand: it may carry an invisible character.",
       disabled: "Editing disabled",
       failed: "Could not check the key",
       unreachable: "Could not reach the central server",

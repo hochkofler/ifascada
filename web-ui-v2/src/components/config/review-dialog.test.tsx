@@ -182,6 +182,48 @@ describe("avisos que impiden aplicar", () => {
   });
 });
 
+describe("pesos simulados", () => {
+  const box = () => screen.getByRole("checkbox", { name: /simulados/ });
+
+  it("nombra las conexiones y exige confirmarlo antes de aplicar", async () => {
+    central.review = { ...review, simulated: ["BAL-1", "BAL-2"] };
+    const dialog = await openReview();
+
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Las conexiones BAL-1, BAL-2 informarán pesos SIMULADOS, no los de la balanza."
+    );
+    expect(apply()).toBeDisabled();
+    await userEvent.click(box());
+    await userEvent.click(apply());
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(central.writes).toHaveLength(1);
+  });
+
+  it("la confirmación no vale para otra revisión", async () => {
+    central.review = { ...review, simulated: ["BAL-1"] };
+    central.replies.push(failure(409, "draft_changed"));
+    await openReview();
+    await userEvent.click(box());
+    central.review = { ...review, draft_hash: "hash-2", simulated: ["BAL-1", "BAL-2"] };
+    await userEvent.click(apply());
+
+    await waitFor(() => expect(reviews()).toBe(2));
+    await waitFor(() => expect(box()).not.toBeChecked());
+    await userEvent.click(recheck());
+    expect(apply()).toBeDisabled();
+    await userEvent.click(box());
+    expect(apply()).toBeEnabled();
+  });
+
+  it("sin conexiones simuladas no aparece", async () => {
+    const dialog = await openReview();
+
+    expect(dialog).not.toHaveTextContent("SIMULADOS");
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+});
+
 describe("aplicar", () => {
   it("envía el hash revisado y el comentario, y cierra", async () => {
     await openReview();
@@ -193,7 +235,12 @@ describe("aplicar", () => {
     expect(central.writes).toEqual([
       {
         path: PUBLISH,
-        body: { draft_hash: "hash-1", comment: "IP nueva", confirm_drivers: false },
+        body: {
+          draft_hash: "hash-1",
+          base_version: 3,
+          comment: "IP nueva",
+          confirm_drivers: false,
+        },
       },
     ]);
   });
@@ -207,7 +254,7 @@ describe("aplicar", () => {
     await userEvent.click(apply());
 
     expect(central.writes).toEqual([
-      { path: PUBLISH, body: { draft_hash: "hash-1", confirm_drivers: false } },
+      { path: PUBLISH, body: { draft_hash: "hash-1", base_version: 3, confirm_drivers: false } },
     ]);
     answer({ body: { version: 4, config_hash: "h4" } });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -250,9 +297,60 @@ describe("aplicar", () => {
     await waitFor(() => expect(central.writes).toHaveLength(2));
     expect(central.writes[1]!.body).toEqual({
       draft_hash: "hash-2",
+      base_version: 3,
       comment: "IP nueva",
       confirm_drivers: false,
     });
+  });
+
+  it("version_changed exige releer aunque el borrador sea el mismo", async () => {
+    central.replies.push(failure(409, "draft_changed"), failure(409, "version_changed"));
+    const dialog = await openReview();
+    await userEvent.click(apply());
+    await waitFor(() => expect(reviews()).toBe(2));
+    await userEvent.click(recheck());
+    central.review = { ...review, base_version: 4 };
+
+    await userEvent.click(apply());
+
+    await waitFor(() => expect(reviews()).toBe(3));
+    expect(dialog).toHaveTextContent("La configuración cambió mientras la revisaba");
+    expect(dialog).not.toHaveTextContent("mensaje de version_changed");
+    expect(recheck()).not.toBeChecked();
+    expect(apply()).toBeDisabled();
+
+    await userEvent.click(recheck());
+    await userEvent.click(apply());
+
+    await waitFor(() => expect(central.writes).toHaveLength(3));
+    expect(central.writes[2]!.body).toEqual({
+      draft_hash: "hash-1",
+      base_version: 4,
+      confirm_drivers: false,
+    });
+  });
+
+  it("la casilla marcada mientras se recarga no vale para la revisión que llega", async () => {
+    central.replies.push(failure(409, "version_changed"));
+    await openReview();
+    const release = central.holdReview();
+    central.review = { ...review, base_version: 4 };
+    await userEvent.click(apply());
+    await userEvent.click(await screen.findByRole("checkbox"));
+    release();
+
+    await waitFor(() => expect(recheck()).not.toBeChecked());
+    expect(apply()).toBeDisabled();
+  });
+
+  it("un edge sin versiones se publica con base_version null", async () => {
+    central.review = { ...review, base_version: null };
+    await openReview();
+
+    await userEvent.click(apply());
+
+    await waitFor(() => expect(central.writes).toHaveLength(1));
+    expect(central.writes[0]!.body).toHaveProperty("base_version", null);
   });
 
   it("confirm_drivers nombra el driver y exige marcar la casilla", async () => {
@@ -267,7 +365,11 @@ describe("aplicar", () => {
     await userEvent.click(apply());
 
     await waitFor(() => expect(central.writes).toHaveLength(2));
-    expect(central.writes[1]!.body).toEqual({ draft_hash: "hash-1", confirm_drivers: true });
+    expect(central.writes[1]!.body).toEqual({
+      draft_hash: "hash-1",
+      base_version: 3,
+      confirm_drivers: true,
+    });
   });
 
   it("la confirmación del driver no vale para otra revisión", async () => {
@@ -287,7 +389,11 @@ describe("aplicar", () => {
     await userEvent.click(apply());
 
     await waitFor(() => expect(central.writes).toHaveLength(3));
-    expect(central.writes[2]!.body).toEqual({ draft_hash: "hash-2", confirm_drivers: false });
+    expect(central.writes[2]!.body).toEqual({
+      draft_hash: "hash-2",
+      base_version: 3,
+      confirm_drivers: false,
+    });
   });
 
   it("una segunda draft_changed pide marcar la casilla otra vez", async () => {

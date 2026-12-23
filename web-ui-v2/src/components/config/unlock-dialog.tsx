@@ -15,6 +15,9 @@ import { ApiError } from "@/lib/api-error";
 import { readConfigError } from "@/lib/config-client";
 import { useConfigSession } from "@/store/config-session";
 
+/** Lo que admite un encabezado HTTP sin codificar: el central compara la clave tal como llega. */
+const SENDABLE_KEY = /^[\x20-\x7e]*$/;
+
 /** Pide nombre y clave de edición. Se abre cuando alguien quiere escribir sin sesión. */
 export function UnlockDialog({
   open,
@@ -63,6 +66,10 @@ function UnlockForm({ onOpenChange }: { onOpenChange: (open: boolean) => void })
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!SENDABLE_KEY.test(key)) {
+      setError({ title: t("config.unlock.badCharacter"), message: t("config.unlock.allowed") });
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

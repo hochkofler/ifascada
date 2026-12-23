@@ -95,6 +95,8 @@ export const configReviewSchema = z.object({
   base_version: z.number().nullable(),
   changes: z.array(configChangeSchema),
   issues: z.array(configIssueSchema),
+  /** Códigos de las conexiones que informarían pesos simulados. */
+  simulated: z.array(z.string()),
 });
 
 export const configVersionSchema = z.object({

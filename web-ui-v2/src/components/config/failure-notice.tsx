@@ -35,7 +35,8 @@ export function FailureNotice({
 
   const code = readConfigError(failure)?.code;
   const unauthorized = failure instanceof ApiError && failure.isUnauthorized;
-  const stale = !gone && code === "stale_revision";
+  // Sin el texto del central: pide rehacer el cambio, y acá lo escrito se conserva.
+  const stale = !gone && !!onReload && code === "stale_revision";
 
   function title(): string {
     if (gone) return t("config.form.failure.gone");
@@ -49,8 +50,10 @@ export function FailureNotice({
   return (
     <div role="alert" className="grid justify-items-start gap-2 text-sm text-destructive">
       <p className="font-medium">{title()}</p>
-      {!gone && !unauthorized && failure instanceof ApiError && <p>{failure.userMessage}</p>}
-      {stale && onReload && (
+      {!gone && !unauthorized && !stale && failure instanceof ApiError && (
+        <p>{failure.userMessage}</p>
+      )}
+      {stale && (
         <>
           <p>{t("config.form.failure.staleHelp")}</p>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onReload}>

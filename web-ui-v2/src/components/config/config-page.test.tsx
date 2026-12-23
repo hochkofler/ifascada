@@ -317,6 +317,51 @@ describe("ConfigPage: lo que heredan los hijos", () => {
   });
 });
 
+describe("valor y modo simulado", () => {
+  const device = connection.devices[0]!;
+  const withConnection = (over: Partial<ConnectionNode>): EdgeTree => ({
+    ...tree(),
+    connections: [{ ...connection, ...over }],
+  });
+  const withTag = (over: Partial<TagNode>) =>
+    withConnection({ devices: [{ ...device, tags: [tag("Peso", over)] }] });
+
+  it.each([
+    ["12.3456 g", "12.3456 g"],
+    ['{"value":330,"unit":"g"}', '{"value":330,"unit":"g"}'],
+    ["12.5", "12.5 g"],
+    ["OK", "OK g"],
+  ])("la lectura «%s» se muestra con una sola unidad", async (value, shown) => {
+    serve(withTag({ value, unit: "g" }));
+    renderPage();
+
+    const row = await screen.findByRole("row", { name: /Peso/ });
+    expect(within(row).getAllByRole("cell")[2]!.querySelector("span")!.textContent).toBe(shown);
+  });
+
+  const mock = (enabled: boolean) => ({ transport: { mock: { enabled, frames: ["1 g"] } } });
+
+  it("marca con texto la conexión simulada, también si está desactivada", async () => {
+    serve(
+      withConnection({ driver_type: "SerialAscii", metadata_json: mock(true), enabled: false })
+    );
+    renderPage();
+
+    expect(await screen.findByText("Simulada")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["SerialAscii", false],
+    ["ModbusRTU", true],
+  ])("%s con mock.enabled=%s no se marca", async (driver_type, enabled) => {
+    serve(withConnection({ driver_type, metadata_json: mock(enabled) }));
+    renderPage();
+
+    await screen.findByRole("row", { name: /Temperatura/ });
+    expect(screen.queryByText("Simulada")).not.toBeInTheDocument();
+  });
+});
+
 describe("ruta /config", () => {
   it("conserva el edge elegido en la URL aunque el contexto operativo se sincronice", async () => {
     const history = createMemoryHistory({ initialEntries: ["/config?edge=th-mp01"] });

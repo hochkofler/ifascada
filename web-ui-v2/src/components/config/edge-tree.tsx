@@ -13,7 +13,9 @@ import {
 } from "@/components/ui/table";
 import { formatAge } from "@/lib/activity";
 import type { ConnectionNode, DeviceNode, EdgeTree, TagNode } from "@/lib/config-schemas";
+import { parseValueWithUnit } from "@/lib/value-formatting";
 import { useConfigSession } from "@/store/config-session";
+import { toDriverType } from "./connection-patch";
 import { connectionStatus, tagStatus, type NodeStatus } from "./config-status";
 import type { NodeRef } from "./tree-lookup";
 
@@ -191,6 +193,8 @@ function TagRow({ tag, context }: { tag: TagNode; context: Context }) {
       : tagStatus(tag, context.online);
   // Solo una lectura vigente muestra valor y hora: lo demás sería un dato viejo.
   const reading = status.labelKey.startsWith("status.quality.");
+  // Una balanza ya manda la unidad en el valor: «12.5 g».
+  const unit = parseValueWithUnit(tag.value)?.unit ? null : tag.unit;
 
   return (
     <TableRow>
@@ -201,7 +205,7 @@ function TagRow({ tag, context }: { tag: TagNode; context: Context }) {
           <>
             <span className="block">
               {formatValue(tag.value, i18n.language, t("config.tree.yes"), t("config.tree.no"))}
-              {tag.unit && ` ${tag.unit}`}
+              {unit && ` ${unit}`}
             </span>
             <time dateTime={tag.ts} className="block text-xs text-muted-foreground">
               {new Date(tag.ts).toLocaleString(i18n.language)} (
@@ -283,6 +287,12 @@ function connectionAddress(metadata: Record<string, unknown>): string | undefine
   return found as string | undefined;
 }
 
+/** Como el agente: solo SerialAscii tiene modo simulado. */
+function isSimulated(node: ConnectionNode): boolean {
+  const mock = record(record(node.metadata_json.transport).mock);
+  return toDriverType(node.driver_type) === "SerialAscii" && mock.enabled === true;
+}
+
 function ConnectionBlock({ node, context }: { node: ConnectionNode; context: Context }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
@@ -304,6 +314,7 @@ function ConnectionBlock({ node, context }: { node: ConnectionNode; context: Con
           {address && ` · ${address}`}
         </span>
         <StatusLabel status={connectionStatus(node, context.online)} />
+        {isSimulated(node) && <StatusBadge tone="bad">{t("config.tree.simulated")}</StatusBadge>}
         {node.editable ? (
           <EditButton context={context} entity="connection" code={node.code} name={node.name} />
         ) : (

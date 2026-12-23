@@ -91,6 +91,7 @@ export const es = {
       yes: "Sí",
       no: "No",
       readOnly: "Solo lectura",
+      simulated: "Simulada",
       noConnections: "Este edge todavía no tiene conexiones.",
       noDevices: "Esta conexión todavía no tiene equipos.",
       noTags: "Este equipo todavía no tiene tags.",
@@ -140,6 +141,12 @@ export const es = {
         "La configuración cambió mientras la revisaba. Revise de nuevo los cambios, marque la casilla y pulse «Aplicar».",
       reread: "Revisé los cambios nuevos",
       applying: "Aplicando… Espere la respuesta del central.",
+      simulated: {
+        warning_one: "La conexión {{codes}} informará pesos SIMULADOS, no los de la balanza.",
+        warning_other: "Las conexiones {{codes}} informarán pesos SIMULADOS, no los de la balanza.",
+        confirm_one: "Confirmo que {{codes}} debe informar pesos simulados.",
+        confirm_other: "Confirmo que {{codes}} deben informar pesos simulados.",
+      },
       drivers: {
         unknown_one:
           "No se puede comprobar que el agente de este edge tenga el driver {{drivers}}. Si no lo tiene, no podrá arrancar con esta configuración.",
@@ -386,6 +393,9 @@ export const es = {
       submit: "Desbloquear",
       cancel: "Cancelar",
       badKey: "Clave incorrecta",
+      badCharacter: "La clave tiene un carácter no permitido",
+      allowed:
+        "Use solo letras sin acento ni ñ, números y símbolos comunes. Si la pegó, escríbala a mano: puede traer un carácter que no se ve.",
       disabled: "Edición deshabilitada",
       failed: "No se pudo comprobar la clave",
       unreachable: "No se pudo contactar al central",

@@ -88,6 +88,7 @@ export const review: ConfigReview = {
     },
   ],
   issues: [],
+  simulated: [],
 };
 
 export const version = (n: number, over: Partial<ConfigVersion> = {}): ConfigVersion => ({
@@ -111,11 +112,14 @@ export type Central = {
   /** Respuestas a las próximas escrituras; sin ninguna, el central acepta. */
   replies: (Reply | Promise<Reply>)[];
   gets: string[];
+  /** Retiene la próxima lectura de la revisión hasta llamar a lo que devuelve. */
+  holdReview: () => () => void;
 };
 
 const json = ({ status = 200, body }: Reply) => new Response(JSON.stringify(body), { status });
 
 export function fakeCentral(): Central {
+  let held: Promise<void> | undefined;
   const central: Central = {
     edge: summary,
     review,
@@ -127,6 +131,11 @@ export function fakeCentral(): Central {
     writes: [],
     replies: [],
     gets: [],
+    holdReview: () => {
+      let release!: () => void;
+      held = new Promise((resolve) => (release = resolve));
+      return release;
+    },
   };
   sessionStorage.clear();
   useConfigSession.setState({ operator: "Ana", key: "secreta" });
@@ -137,7 +146,10 @@ export function fakeCentral(): Central {
       if ((init?.method ?? "GET") === "GET") {
         central.gets.push(path);
         if (path === "/api/config/edges") return json({ body: [central.edge] });
-        if (path.endsWith("/review")) return json({ body: central.review });
+        if (path.endsWith("/review")) {
+          await held;
+          return json({ body: central.review });
+        }
         if (path.endsWith("/versions")) return json({ body: central.versions });
         return json({ body: { ...tree, edge: central.edge } });
       }
