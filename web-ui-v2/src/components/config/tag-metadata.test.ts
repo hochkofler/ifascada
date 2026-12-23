@@ -28,6 +28,34 @@ describe("buildTagMetadataPatch", () => {
     ).toEqual({ update_mode: "polling", interval_ms: 50 });
   });
 
+  it("sin sondeo no envía el intervalo, aunque haya quedado vacío o mal escrito", () => {
+    const from = { ...before, updateMode: "polling" };
+    for (const intervalMs of ["", "abc", "5"]) {
+      const after = { ...from, updateMode: "on_change", intervalMs };
+      expect(buildTagMetadataPatch({}, from, after)).toEqual({ update_mode: "on_change" });
+    }
+  });
+
+  it("un intervalo mal escrito queda a la vista al abrir el JSON, no como null", () => {
+    const from = { ...before, updateMode: "polling" };
+    for (const intervalMs of ["", "abc"]) {
+      expect(buildTagMetadataPatch({}, from, { ...from, intervalMs })).toEqual({
+        interval_ms: intervalMs,
+      });
+    }
+  });
+
+  it("reconoce extract sin importar espacios ni mayúsculas, como el edge", () => {
+    for (const extract of [" Scale:Compound ", "COMPOUND_JSON"]) {
+      expect(
+        buildTagMetadataPatch({ pipeline: { extract } }, before, {
+          ...before,
+          source: "scale:value",
+        })
+      ).toEqual({ pipeline: { extract: null } });
+    }
+  });
+
   it("al dejar scale:compound quita la extracción, que haría fallar cada lectura", () => {
     expect(buildTagMetadataPatch(metadata, before, { ...before, source: "scale:value" })).toEqual({
       pipeline: { extract: null, format: null, trim: null },

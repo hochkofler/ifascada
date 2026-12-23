@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useForm, type FieldErrors as RhfErrors } from "react-hook-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   configApi,
   type ConnectionPatch,
@@ -12,11 +13,15 @@ import type { FieldErrors, FormValues } from "./form-rules";
 import {
   applyMergePatch,
   formatJson,
-  mergePatchBetween,
+  mergeThreeWay,
   parseJsonObject,
+  sameJson,
+  setAtPath,
   type JsonObject,
 } from "./json-object";
+import { conflictId, rebaseValues, type Conflict } from "./rebase";
 import { findNode, treeKey, type NodeRef } from "./tree-lookup";
+import { useUnsavedChanges } from "./panel-context";
 import { useConfigWrite } from "./use-config-write";
 
 /** Lo que tienen en común conexiones, equipos y tags. */
@@ -44,6 +49,10 @@ export type NodeSpec<N extends CatalogNode> = {
   /** `before` es `null` en un alta. */
   metadataPatch: (metadata: JsonObject, before: FormValues | null, after: FormValues) => JsonObject;
   create: (values: FormValues, metadata: JsonObject) => Promise<{ code: string }>;
+  /** Clave del texto con que el formulario nombra un campo, salvo `name`. */
+  label: (field: string) => string;
+  /** Prefijo de las claves de las opciones, en los campos que son listas. */
+  options?: Record<string, string>;
 };
 
 type PatchBody = { revision: string } & JsonObject;
@@ -67,6 +76,20 @@ const API = {
 };
 
 const isEmpty = (value: JsonObject) => Object.keys(value).length === 0;
+
+function visibleErrors(
+  found: FieldErrors,
+  t: TFunction,
+  ignore: (name: string) => boolean
+): RhfErrors<FormValues> {
+  const errors: RhfErrors<FormValues> = {};
+  for (const [name, error] of Object.entries(found)) {
+    if (!error || ignore(name)) continue;
+    const { key, ...limits } = error;
+    errors[name] = { type: "validate", message: t(key, limits) };
+  }
+  return errors;
+}
 
 export type NodeEditorOptions<N extends CatalogNode> = {
   edge: string;
@@ -94,6 +117,8 @@ export function useNodeEditor<N extends CatalogNode>({
   const [json, setJson] = useState<{ opened: string; text: string } | null>(null);
   const [jsonInvalid, setJsonInvalid] = useState(false);
   const [gone, setGone] = useState(false);
+  /** Lo que otra persona también cambió: no se guarda hasta elegir en cada uno. */
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const metadata = base?.metadata_json ?? {};
   const api = API[spec.entity];
 
@@ -101,22 +126,23 @@ export function useNodeEditor<N extends CatalogNode>({
     defaultValues: spec.values(node),
     resolver: (values) => {
       const before = base && spec.values(base);
-      const errors: RhfErrors<FormValues> = {};
-      for (const [name, error] of Object.entries(spec.validate(values))) {
+      const errors = visibleErrors(spec.validate(values), t, (name) => {
         // Lo que ya estaba mal no impide corregir otra cosa: el central avisa al revisar.
         const untouched = before !== undefined && before[name] === values[name];
-        if (!error || untouched || (json && spec.metadataFields.includes(name))) continue;
-        const { key, ...limits } = error;
-        errors[name] = { type: "validate", message: t(key, limits) };
-      }
+        return untouched || (json !== null && spec.metadataFields.includes(name));
+      });
       return isEmpty(errors) ? { values, errors: {} } : { values: {}, errors };
     },
   });
+
+  const typing = Object.keys(form.formState.dirtyFields).length > 0;
+  useUnsavedChanges(typing || (json !== null && json.text !== json.opened));
 
   const metadataPatch = (after: FormValues) =>
     spec.metadataPatch(metadata, base ? spec.values(base) : null, after);
 
   async function save(after: FormValues) {
+    if (conflicts.length > 0) return;
     const typed = json && parseJsonObject(json.text);
     setJsonInvalid(json !== null && typed === null);
     if (json && !typed) return;
@@ -135,7 +161,7 @@ export function useNodeEditor<N extends CatalogNode>({
     const changes: JsonObject = { ...spec.columns?.(before, after) };
     if (after.name !== before.name) changes.name = name;
     if (typed) {
-      if (!isEmpty(mergePatchBetween(metadata, typed))) changes.metadata_json = typed;
+      if (!sameJson(metadata, typed)) changes.metadata_json = typed;
     } else {
       const patch = metadataPatch(after);
       if (!isEmpty(patch)) changes.metadata_patch = patch;
@@ -163,7 +189,10 @@ export function useNodeEditor<N extends CatalogNode>({
     if (base && (await write(() => api.remove(edge, base.code, base.revision)))) onClose();
   }
 
-  /** Trae la versión actual y vuelve a poner encima lo que la persona había cambiado. */
+  /**
+   * Trae la versión actual y vuelve a poner encima lo que la persona había cambiado. Lo que ambos
+   * cambiaron distinto queda en `conflicts`.
+   */
   async function reload() {
     if (!base) return;
     const typed = json && parseJsonObject(json.text);
@@ -173,24 +202,45 @@ export function useNodeEditor<N extends CatalogNode>({
     const tree = await run(() => configApi.getTree(edge));
     if (!tree) return;
     queryClient.setQueryData(treeKey(edge), tree);
-    const found = findNode(tree, { entity: spec.entity, code: base.code });
-    const fresh = found?.[spec.entity] as N | undefined;
-    if (!fresh) {
-      setGone(true);
-      return;
-    }
+    const fresh = findNode(tree, { entity: spec.entity, code: base.code })?.[spec.entity] as
+      N | undefined;
+    if (!fresh) return setGone(true);
     const before = spec.values(base);
-    const written = form.getValues();
-    form.reset(spec.values(fresh));
-    for (const [name, value] of Object.entries(written)) {
-      if (value !== before[name]) form.setValue(name, value, { shouldDirty: true });
-    }
+    const current = spec.values(fresh);
+    const written = { ...form.getValues() };
     if (typed) {
-      const mine = mergePatchBetween(metadata, typed);
-      const text = formatJson(applyMergePatch(fresh.metadata_json, mine));
-      setJson({ opened: formatJson(fresh.metadata_json), text });
+      // Con el JSON abierto manda el JSON: los campos que reemplaza vuelven a los del central.
+      for (const name of spec.metadataFields) written[name] = before[name]!;
     }
+    const rebased = rebaseValues(before, current, written);
+    form.reset(current);
+    for (const [name, value] of Object.entries(rebased.values)) {
+      if (value !== current[name]) form.setValue(name, value, { shouldDirty: true });
+    }
+    const found: Conflict[] = rebased.conflicts;
+    if (typed) {
+      const { merged, conflicts: inJson } = mergeThreeWay(metadata, fresh.metadata_json, typed);
+      setJson({ opened: formatJson(fresh.metadata_json), text: formatJson(merged) });
+      found.push(...inJson);
+    }
+    setConflicts(found);
     setBase(fresh);
+  }
+
+  function resolve(id: string, pick: "central" | "mine") {
+    const conflict = conflicts.find((candidate) => conflictId(candidate) === id);
+    if (!conflict) return;
+    if (pick === "central") {
+      if ("field" in conflict) {
+        form.setValue(conflict.field, conflict.central, { shouldDirty: true });
+      } else {
+        const { path, central } = conflict;
+        // El texto no se puede editar mientras haya conflictos, así que sigue siendo válido.
+        const root = parseJsonObject(json!.text)!;
+        setJson({ ...json!, text: formatJson(setAtPath(root, path, central)) });
+      }
+    }
+    setConflicts(conflicts.filter((candidate) => candidate !== conflict));
   }
 
   function openJson() {
@@ -222,5 +272,7 @@ export function useNodeEditor<N extends CatalogNode>({
     busy,
     failure,
     gone,
+    conflicts,
+    resolve,
   };
 }

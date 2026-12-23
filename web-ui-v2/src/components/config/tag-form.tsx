@@ -103,6 +103,14 @@ function tagSpec(edge: string, connection: ConnectionRef, deviceCode: string): N
         (before as TagMetadataFields | null) ?? { source: "", ...readUpdateFields({}) },
         after as TagMetadataFields
       ),
+    label: (field) =>
+      field === "source"
+        ? "config.form.address.full"
+        : `config.form.tag.${field.replace(/Ms$/, "")}`,
+    options: {
+      valueType: "config.form.tag.valueTypes",
+      updateMode: "config.form.tag.updateModes",
+    },
     create: (values, metadata_json) =>
       configApi.createTag(edge, {
         code: values.code!.trim(),

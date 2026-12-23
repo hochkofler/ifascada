@@ -1,5 +1,15 @@
-import type { ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -9,18 +19,40 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { PanelContext } from "./panel-context";
 
-/** Panel lateral. Un clic afuera no lo cierra: se perdería lo escrito. */
+/** Panel lateral. Un clic afuera no lo cierra, y con cambios sin guardar pregunta antes. */
 export function ConfigSheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const { t } = useTranslation();
+  const [asking, setAsking] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  const requestClose = () => (unsaved ? setAsking(true) : onClose());
+
   return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent
-        className="w-full gap-0 sm:max-w-xl"
-        onInteractOutside={(event) => event.preventDefault()}
-      >
-        {children}
-      </SheetContent>
-    </Sheet>
+    <PanelContext value={{ setUnsaved, requestClose }}>
+      <Sheet open onOpenChange={(open) => !open && requestClose()}>
+        <SheetContent
+          className="w-full gap-0 sm:max-w-xl"
+          onInteractOutside={(event) => event.preventDefault()}
+        >
+          {children}
+        </SheetContent>
+      </Sheet>
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("config.form.unsaved.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("config.form.unsaved.help")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("config.form.unsaved.stay")}</AlertDialogCancel>
+            <AlertDialogAction onClick={onClose}>
+              {t("config.form.unsaved.leave")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </PanelContext>
   );
 }
 
@@ -41,28 +73,28 @@ export function PanelBody({ children }: { children: ReactNode }) {
 }
 
 export function PanelFooter({
-  busy,
+  blocked,
   submitLabel,
   closeLabel,
-  onClose,
   children,
 }: {
-  busy: boolean;
+  /** Guardando, o falta elegir en un conflicto. */
+  blocked: boolean;
   submitLabel?: string;
   closeLabel?: string;
-  onClose: () => void;
   /** Avisos, siempre a la vista junto a los botones. */
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const { requestClose } = useContext(PanelContext);
   return (
     <SheetFooter className="border-t">
       {children}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button type="button" variant="outline" onClick={requestClose}>
           {closeLabel ?? t("config.unlock.cancel")}
         </Button>
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={blocked}>
           {submitLabel ?? t("config.form.save")}
         </Button>
       </div>

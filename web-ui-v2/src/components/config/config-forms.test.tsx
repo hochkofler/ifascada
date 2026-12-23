@@ -293,7 +293,7 @@ describe("cuando el central rechaza", () => {
     withConnection({
       revision: "c9",
       name: "Renombrada",
-      metadata_json: { transport: { host: "10.0.0.7", port: 1102 } },
+      metadata_json: { transport: { host: "10.0.0.1", port: 1102 } },
     });
     await press("Cargar la versión actual");
     await waitFor(() => expect(field("Nombre")).toHaveValue("Renombrada"));
@@ -331,6 +331,98 @@ describe("cuando el central rechaza", () => {
       revision: "c9",
       metadata_json: { transport: { host: "10.0.0.2", port: 1102 }, automations: [{ id: "y" }] },
     });
+  });
+
+  /** Guarda, choca con otra persona y carga la versión de ella. */
+  async function collide(theirs: Partial<ConnectionNode>) {
+    replies = [stale];
+    await press("Guardar");
+    await screen.findByRole("alert");
+    withConnection({ revision: "c9", ...theirs });
+    await press("Cargar la versión actual");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Cargar la versión actual" })
+      ).not.toBeInTheDocument()
+    );
+  }
+  const conflict = (name: string) => screen.findByRole("group", { name });
+  const theirHost = { metadata_json: { transport: { host: "10.0.0.7", port: 102 } } };
+
+  it.each([
+    ["Usar el mío", "10.0.0.2", { metadata_patch: { transport: { host: "10.0.0.2" } } }],
+    ["Dejar el del central", "10.0.0.7", null],
+  ])("si ambos cambiaron el mismo campo hay que elegir: %s", async (choice, host, change) => {
+    await openEditor("PLC-TH");
+    fill("Dirección IP o nombre", "10.0.0.2");
+    fill("Nombre", "Otro");
+    await collide(theirHost);
+
+    const item = await conflict("Dirección IP o nombre");
+    expect(item).toHaveTextContent("10.0.0.7");
+    expect(item).toHaveTextContent("10.0.0.2");
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    fireEvent.submit(field("Nombre").closest("form")!);
+    await userEvent.click(within(item).getByRole("button", { name: choice }));
+
+    expect(item).not.toBeInTheDocument();
+    expect(field("Dirección IP o nombre")).toHaveValue(host);
+    await press("Guardar");
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]!.body).toEqual({ revision: "c9", name: "Otro", ...change });
+  });
+
+  it("si ambos hicieron el mismo cambio no pregunta", async () => {
+    await openEditor("PLC-TH");
+    fill("Dirección IP o nombre", "10.0.0.7");
+    fill("Nombre", "Otro");
+    await collide(theirHost);
+
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled();
+    await press("Guardar");
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]!.body).toEqual({ revision: "c9", name: "Otro" });
+  });
+
+  it.each([
+    ["Usar el mío", [{ id: "mio" }]],
+    ["Dejar el del central", [{ id: "x" }, { id: "de otro" }]],
+  ])("si ambos cambiaron las automatizaciones en JSON: %s", async (choice, automations) => {
+    const transport = { host: "10.0.0.1", port: 102 };
+    await openEditor("PLC-TH");
+    await press("Editar como JSON");
+    fill(
+      "Configuración en JSON",
+      JSON.stringify({ transport, automations: [{ id: "mio" }], nota: null })
+    );
+    await collide({ metadata_json: { transport, automations: [{ id: "x" }, { id: "de otro" }] } });
+
+    const item = await conflict("automations");
+    expect(item).toHaveTextContent("de otro");
+    expect(item).toHaveTextContent("mio");
+    expect(field("Configuración en JSON")).toHaveAttribute("readonly");
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    await userEvent.click(within(item).getByRole("button", { name: choice }));
+    await press("Guardar");
+
+    await waitFor(() => expect(writes).toHaveLength(2));
+    // El null escrito por la persona se conserva.
+    expect(writes[1]!.body).toEqual({
+      revision: "c9",
+      metadata_json: { transport, automations, nota: null },
+    });
+  });
+
+  it("al descartar el JSON tras recargar, el formulario muestra lo del central", async () => {
+    await openEditor("PLC-TH");
+    fill("Dirección IP o nombre", "10.0.0.2");
+    await press("Editar como JSON");
+    await collide(theirHost);
+    const item = await conflict("transport › host");
+    await userEvent.click(within(item).getByRole("button", { name: "Usar el mío" }));
+    await press("Descartar el JSON y volver al formulario");
+
+    expect(field("Dirección IP o nombre")).toHaveValue("10.0.0.7");
   });
 
   it("si ya no existe lo dice", async () => {
@@ -607,6 +699,104 @@ describe("edges", () => {
 
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]!.body).toEqual({ revision: "e5", name: "Planta baja" });
+  });
+});
+
+describe("nombre de edge en conflicto", () => {
+  it("pide elegir entre el del central y el propio", async () => {
+    replies = [{ status: 409, body: { code: "stale_revision", message: "Cambió." } }];
+    await openEditor("th-mp01");
+    fill("Nombre", "Mío");
+    await press("Guardar");
+    await screen.findByRole("alert");
+    tree = { ...tree, edge: summary("th-mp01", { revision: "e5", name: "De otro" }) };
+    await press("Cargar la versión actual");
+
+    const item = await screen.findByRole("group", { name: "Nombre" });
+    expect(item).toHaveTextContent("De otro");
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    await userEvent.click(within(item).getByRole("button", { name: "Usar el mío" }));
+    await press("Guardar");
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]!.body).toEqual({ revision: "e5", name: "Mío" });
+  });
+});
+
+describe("cerrar el panel", () => {
+  const closers: [string, () => Promise<void>][] = [
+    ["Cancelar", () => press("Cancelar")],
+    ["Escape", async () => void (await userEvent.keyboard("{Escape}"))],
+    ["la X", () => press("Close")],
+  ];
+
+  it.each(closers)("con cambios sin guardar, %s pide confirmar", async (_name, close) => {
+    await openEditor("PLC-TH");
+    fill("Nombre", "Otro");
+    await close();
+    const ask = await screen.findByRole("alertdialog");
+    await userEvent.click(within(ask).getByRole("button", { name: "Seguir editando" }));
+    expect(field("Nombre")).toHaveValue("Otro");
+
+    await close();
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Cerrar sin guardar",
+      })
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(writes).toEqual([]);
+  });
+
+  it.each(closers)("sin cambios, %s cierra directamente", async (_name, close) => {
+    await openEditor("PLC-TH");
+    await close();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("también pide confirmar por el JSON, el driver y un edge nuevo", async () => {
+    await openEditor("PLC-TH");
+    await press("Editar como JSON");
+    fill("Configuración en JSON", "{");
+    await press("Cancelar");
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sin guardar" }));
+
+    await press("Agregar equipo");
+    await press("Crear una conexión nueva");
+    await userEvent.selectOptions(field("Driver"), "ModbusTCP");
+    await press("Cancelar");
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sin guardar" }));
+
+    await press("Agregar edge");
+    fill("Código", "e2");
+    await press("Cancelar");
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("un guardado que termina tarde no cierra otro panel", async () => {
+    const { client } = await openEditor("PLC-TH");
+    let finish = (_response: Response) => {};
+    const respond = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((path, init) =>
+      init?.method === "PATCH"
+        ? new Promise<Response>((resolve) => {
+            finish = resolve;
+          })
+        : respond(path, init)
+    );
+    fill("Nombre", "Otro");
+    await press("Guardar");
+    await press("Cancelar");
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sin guardar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Editar TH-B01" }));
+    fill("Nombre", "Equipo");
+
+    const refreshed = vi.spyOn(client, "invalidateQueries");
+    finish(json({ body: { code: "PLC-TH", revision: "c2" } }));
+    // El árbol se actualiza igual: el cambio sí se guardó.
+    await waitFor(() => expect(refreshed).toHaveBeenCalled());
+    expect(screen.getByRole("dialog", { name: "Editar TH-B01" })).toBeInTheDocument();
+    expect(field("Nombre")).toHaveValue("Equipo");
   });
 });
 

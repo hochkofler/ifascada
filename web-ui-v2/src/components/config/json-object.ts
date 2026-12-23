@@ -20,7 +20,7 @@ export function applyMergePatch(target: JsonObject, patch: JsonObject): JsonObje
   return out;
 }
 
-function sameJson(a: unknown, b: unknown): boolean {
+export function sameJson(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, i) => sameJson(item, b[i]));
   }
@@ -33,19 +33,56 @@ function sameJson(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-/** Lo que hay que aplicar a `before` para llegar a `after`. `{}` si son iguales. */
-export function mergePatchBetween(before: JsonObject, after: JsonObject): JsonObject {
-  const patch: JsonObject = {};
-  for (const key of Object.keys(before)) {
-    if (!(key in after)) patch[key] = null;
+/** Una ruta que dos personas cambiaron distinto. `undefined`: ahí la clave no está. */
+export type JsonConflict = { path: string[]; central: unknown; mine: unknown };
+
+/**
+ * Junta dos ediciones de `base`. Una lista cuenta como un solo valor. En los conflictos `merged`
+ * lleva lo propio, y es quien llama el que debe impedir guardar hasta que se elija.
+ */
+export function mergeThreeWay(
+  base: JsonObject,
+  central: JsonObject,
+  mine: JsonObject,
+  path: string[] = []
+): { merged: JsonObject; conflicts: JsonConflict[] } {
+  const merged: JsonObject = {};
+  const conflicts: JsonConflict[] = [];
+  for (const key of new Set([...Object.keys(central), ...Object.keys(mine)])) {
+    const [before, theirs, own] = [base[key], central[key], mine[key]];
+    let value = own;
+    if (sameJson(own, before)) {
+      value = theirs;
+    } else if (!sameJson(theirs, before) && !sameJson(theirs, own)) {
+      if (isJsonObject(theirs) && isJsonObject(own)) {
+        const inner = mergeThreeWay(isJsonObject(before) ? before : {}, theirs, own, [
+          ...path,
+          key,
+        ]);
+        value = inner.merged;
+        conflicts.push(...inner.conflicts);
+      } else {
+        conflicts.push({ path: [...path, key], central: theirs, mine: own });
+      }
+    }
+    if (value !== undefined) merged[key] = value;
   }
-  for (const [key, value] of Object.entries(after)) {
-    const previous = before[key];
-    if (key in before && sameJson(previous, value)) continue;
-    patch[key] =
-      isJsonObject(previous) && isJsonObject(value) ? mergePatchBetween(previous, value) : value;
+  return { merged, conflicts };
+}
+
+/** Cambia una sola ruta; con `undefined` la quita. */
+export function setAtPath(root: JsonObject, path: string[], value: unknown): JsonObject {
+  const [key, ...rest] = path;
+  const out = { ...root };
+  if (rest.length > 0) {
+    const child = out[key!];
+    out[key!] = setAtPath(isJsonObject(child) ? child : {}, rest, value);
+  } else if (value === undefined) {
+    delete out[key!];
+  } else {
+    out[key!] = value;
   }
-  return patch;
+  return out;
 }
 
 /** `null` si el texto no es JSON o no es un objeto. */

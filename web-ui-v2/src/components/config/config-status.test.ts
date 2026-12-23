@@ -157,7 +157,7 @@ describe("applyStateText", () => {
       "waiting_restart",
       0,
       "warn",
-      "Esperando reinicio: este edge no tiene supervisor activo, reinícialo en la PC",
+      "Esperando reinicio: este edge no tiene supervisor activo, reinícielo en la PC",
     ],
     ["waiting_edge", 0, "info", "Se aplicará cuando el edge encienda"],
     ["not_applied", 0, "error", "No aplicada"],

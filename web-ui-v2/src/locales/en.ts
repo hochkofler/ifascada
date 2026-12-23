@@ -140,6 +140,22 @@ export const en = {
         help: "Saving replaces the whole configuration of this record, including what the form does not show.",
         invalid: "The text is not valid JSON. It must be an object in braces.",
       },
+      conflict: {
+        title:
+          "Someone else also changed the following. Choose a value for each one to be able to save.",
+        central: "On the central server",
+        mine: "What you typed",
+        keep: "Keep the central one",
+        use: "Use mine",
+        empty: "(empty)",
+        absent: "(not present)",
+      },
+      unsaved: {
+        title: "Close without saving?",
+        help: "What you typed and have not saved will be lost.",
+        stay: "Keep editing",
+        leave: "Close without saving",
+      },
       status: {
         published:
           "It has been applied before: it can be disabled but not deleted, to keep its history.",

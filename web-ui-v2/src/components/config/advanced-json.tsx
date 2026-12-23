@@ -8,10 +8,12 @@ export function AdvancedJson({
   value,
   onChange,
   invalid,
+  readOnly,
 }: {
   value: string;
   onChange: (text: string) => void;
   invalid: boolean;
+  readOnly: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -22,6 +24,7 @@ export function AdvancedJson({
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        readOnly={readOnly}
         aria-invalid={invalid}
         aria-describedby={`${id}-help`}
         spellCheck={false}

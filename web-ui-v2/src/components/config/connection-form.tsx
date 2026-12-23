@@ -93,6 +93,11 @@ function connectionSpec(edge: string): NodeSpec<ConnectionNode> {
       const from = (before as Values | null) ?? readConnectionForm(driver, metadata);
       return buildConnectionPatch(driver, metadata, from, values);
     },
+    label: (field) => `config.form.connection.${field.replace(/Ms$/, "")}`,
+    options: {
+      parity: "config.form.connection.parities",
+      frameMode: "config.form.connection.frameModes",
+    },
     create: (values, metadata_json) =>
       configApi.createConnection(edge, {
         code: values.code!.trim(),
@@ -115,7 +120,7 @@ function DriverField({ editing }: { editing: boolean }) {
     for (const [name, value] of Object.entries(fresh)) {
       if (current[name] === old[name]) setValue(name, value);
     }
-    setValue("driver", next);
+    setValue("driver", next, { shouldDirty: true });
   }
 
   return (

@@ -60,7 +60,7 @@ export const es = {
       pending_other: "{{count}} cambios sin aplicar",
       applying: "Aplicando",
       waitingRestart:
-        "Esperando reinicio: este edge no tiene supervisor activo, reinícialo en la PC",
+        "Esperando reinicio: este edge no tiene supervisor activo, reinícielo en la PC",
       waitingEdge: "Se aplicará cuando el edge encienda",
       notApplied: "No aplicada",
       lastHash: "Último hash informado por el edge: {{hash}}",
@@ -140,6 +140,22 @@ export const es = {
         label: "Configuración en JSON",
         help: "Al guardar se reemplaza toda la configuración de este registro, también lo que no aparece en el formulario.",
         invalid: "El texto no es un JSON válido. Debe ser un objeto entre llaves.",
+      },
+      conflict: {
+        title:
+          "Otra persona también cambió lo siguiente. Elija qué valor queda en cada caso para poder guardar.",
+        central: "En el central",
+        mine: "Lo que usted escribió",
+        keep: "Dejar el del central",
+        use: "Usar el mío",
+        empty: "(vacío)",
+        absent: "(no está)",
+      },
+      unsaved: {
+        title: "¿Cerrar sin guardar?",
+        help: "Se perderá lo que escribió y todavía no guardó.",
+        stay: "Seguir editando",
+        leave: "Cerrar sin guardar",
       },
       status: {
         published:

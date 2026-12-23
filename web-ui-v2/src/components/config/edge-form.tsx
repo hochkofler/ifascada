@@ -4,10 +4,12 @@ import { useTranslation } from "react-i18next";
 import { Form } from "@/components/ui/form";
 import { configApi } from "@/lib/config-client";
 import type { EdgeSummary } from "@/lib/config-schemas";
+import { ConflictList } from "./conflict-list";
 import { FailureNotice } from "./failure-notice";
 import { FieldGrid, TextField } from "./form-fields";
 import { code, required } from "./form-rules";
 import { PanelBody, PanelFooter, PanelHeader } from "./panel-layout";
+import { useUnsavedChanges } from "./panel-context";
 import { useConfigWrite } from "./use-config-write";
 
 type Values = { site: string; code: string; name: string };
@@ -30,6 +32,8 @@ export function EdgeForm({
 }) {
   const { t } = useTranslation();
   const [base, setBase] = useState(edge);
+  /** El nombre que puso otra persona mientras se escribía uno distinto. */
+  const [theirName, setTheirName] = useState<string | null>(null);
   const { busy, failure, run, write } = useConfigWrite(onLocked);
   const form = useForm<Values>({
     defaultValues: {
@@ -49,7 +53,10 @@ export function EdgeForm({
     },
   });
 
+  useUnsavedChanges(Object.keys(form.formState.dirtyFields).length > 0);
+
   async function save(values: Values) {
+    if (theirName !== null) return;
     const name = values.name.trim();
     if (!base) {
       const created = await write(() =>
@@ -68,7 +75,10 @@ export function EdgeForm({
   async function reload() {
     const tree = base && (await run(() => configApi.getTree(base.edge_code)));
     if (!tree) return;
-    if (form.getValues("name") === base.name) form.setValue("name", tree.edge.name);
+    const written = form.getValues("name");
+    const { name } = tree.edge;
+    if (written === base.name) form.setValue("name", name);
+    else if (name !== base.name && name !== written) setTheirName(name);
     setBase(tree.edge);
   }
 
@@ -84,6 +94,22 @@ export function EdgeForm({
           description={t(edge ? "config.form.edge.editHelp" : "config.form.edge.newHelp")}
         />
         <PanelBody>
+          {theirName !== null && (
+            <ConflictList
+              items={[
+                {
+                  id: "name",
+                  label: t("config.form.name"),
+                  central: theirName,
+                  mine: form.getValues("name"),
+                },
+              ]}
+              onChoose={(_id, pick) => {
+                if (pick === "central") form.setValue("name", theirName, { shouldDirty: true });
+                setTheirName(null);
+              }}
+            />
+          )}
           <FieldGrid>
             <TextField
               name="site"
@@ -95,7 +121,7 @@ export function EdgeForm({
             <TextField name="name" label={t("config.form.name")} />
           </FieldGrid>
         </PanelBody>
-        <PanelFooter busy={busy} onClose={onClose}>
+        <PanelFooter blocked={busy || theirName !== null}>
           <FailureNotice
             failure={failure}
             busy={busy}

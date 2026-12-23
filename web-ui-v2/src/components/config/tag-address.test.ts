@@ -42,6 +42,12 @@ describe("parseAddress y formatAddress", () => {
       type: "u32",
       wordOrder: "low_first",
     });
+    expect(parseAddress("ModbusTCP", "hr:1:f32-le")).toMatchObject({
+      type: "f32",
+      wordOrder: "low_first",
+    });
+    expect(parseAddress("ModbusTCP", "hr:1:uint16")).toMatchObject({ type: "u16" });
+    expect(parseAddress("ModbusTCP", "hr:1:float32")).toMatchObject({ type: "f32" });
     expect(parseAddress("ModbusTCP", "hr:1:u32le:be")).toMatchObject({ wordOrder: "high_first" });
     expect(parseAddress("SerialAscii", "raw")).toMatchObject({ area: "scale", type: "raw" });
   });
@@ -62,6 +68,10 @@ describe("parseAddress y formatAddress", () => {
     ["ModbusTCP", "hr:1:u16:0"],
     ["ModbusTCP", "coil:1:bool:2.0"],
     ["ModbusTCP", "hr:1:u16:"],
+    ["ModbusTCP", "hr:1:uint32le"],
+    ["ModbusTCP", "hr:1:int32_le"],
+    ["ModbusTCP", "hr:1:float32le"],
+    ["ModbusTCP", "hr:1:float16"],
     ["SerialAscii", "field:"],
     ["SerialAscii", "otro"],
     ["Simulator", "lo que sea"],

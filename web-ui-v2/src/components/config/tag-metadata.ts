@@ -45,7 +45,8 @@ function pipelinePatch(metadata: JsonObject, before: string, after: string): Jso
     const { extract } = COMPOUND_PIPELINE;
     return { pipeline: "format" in pipeline ? { extract } : COMPOUND_PIPELINE };
   }
-  if (!["scale:compound", "compound_json"].includes(String(pipeline.extract))) return {};
+  const extract = typeof pipeline.extract === "string" ? pipeline.extract.trim().toLowerCase() : "";
+  if (!["scale:compound", "compound_json"].includes(extract)) return {};
   return {
     pipeline:
       pipeline.format === COMPOUND_PIPELINE.format
@@ -61,7 +62,11 @@ export function buildTagMetadataPatch(
 ): JsonObject {
   const patch = pipelinePatch(metadata, before.source, after.source);
   if (after.updateMode !== before.updateMode) patch.update_mode = after.updateMode;
-  if (after.intervalMs !== before.intervalMs) patch.interval_ms = Number(after.intervalMs);
+  if (usesInterval(after.updateMode) && after.intervalMs !== before.intervalMs) {
+    // Lo que no es un número pasa como texto: el formulario lo rechaza y el JSON lo deja a la vista.
+    const text = after.intervalMs.trim();
+    patch.interval_ms = /^\d+$/.test(text) ? Number(text) : after.intervalMs;
+  }
   return patch;
 }
 

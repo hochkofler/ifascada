@@ -45,6 +45,13 @@ const MODBUS_AREA_ALIAS: Record<string, string> = {
   di: "di",
   discrete: "di",
 };
+const MODBUS_TYPE_ALIAS: Record<string, string> = {
+  uint16: "u16",
+  int16: "i16",
+  uint32: "u32",
+  int32: "i32",
+  float32: "f32",
+};
 const LOW_FIRST = ["low_first", "lowfirst", "lf", "little", "le"];
 const HIGH_FIRST = ["high_first", "highfirst", "hf", "big", "be"];
 
@@ -97,13 +104,12 @@ function parseModbus(source: string): AddressFields | null {
   const address = parts[1]!;
   if (area === undefined || !isUnsigned(address, 0xffff)) return null;
 
-  let type = parts[2]!.toLowerCase().replace(/^uint/, "u").replace(/^int/, "i");
-  type = type.replace(/^float/, "f");
+  const typeText = parts[2]!.toLowerCase();
+  // El sufijo de orden solo existe en la forma corta: `u32le` sí, `uint32le` no.
+  const low = /^([uif]32)[_-]?le$/.exec(typeText);
+  const type = low ? low[1]! : (MODBUS_TYPE_ALIAS[typeText] ?? typeText);
   const fields: AddressFields = { area, address, type };
-  if (/^[uif]32[_-]?le$/.test(type)) {
-    fields.type = type.slice(0, 3);
-    fields.wordOrder = "low_first";
-  }
+  if (low) fields.wordOrder = "low_first";
 
   const rest = parts.slice(3);
   const order = rest[0]?.toLowerCase() ?? "";

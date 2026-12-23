@@ -44,6 +44,7 @@ function deviceSpec(edge: string, connection: ConnectionRef): NodeSpec<DeviceNod
       const slave_id = slave === "" ? null : /^\d+$/.test(slave) ? Number(slave) : slave;
       return { modbus: { slave_id } };
     },
+    label: (field) => `config.form.device.${field}`,
     create: (values, metadata_json) =>
       configApi.createDevice(edge, {
         code: values.code!.trim(),

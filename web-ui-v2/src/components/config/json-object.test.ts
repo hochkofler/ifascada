@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMergePatch, mergePatchBetween, parseJsonObject } from "./json-object";
+import { applyMergePatch, mergeThreeWay, parseJsonObject, setAtPath } from "./json-object";
 
 describe("applyMergePatch", () => {
   it("cambia lo indicado, borra con null y conserva el resto sin tocar el original", () => {
@@ -17,17 +17,49 @@ describe("applyMergePatch", () => {
   });
 });
 
-describe("mergePatchBetween", () => {
-  it("devuelve solo las diferencias, y aplicarlas reproduce el destino", () => {
-    const before = { keep: { n: null }, t: { a: 1, b: 2 }, list: [{ a: 1 }], gone: true };
-    const after = { keep: { n: null }, t: { a: 1, b: 3 }, list: [{ a: 2 }], extra: { k: 1 } };
-    const patch = mergePatchBetween(before, after);
-    expect(patch).toEqual({ t: { b: 3 }, list: [{ a: 2 }], gone: null, extra: { k: 1 } });
-    expect(applyMergePatch(before, patch)).toEqual(after);
+describe("mergeThreeWay", () => {
+  it("junta los cambios que no se pisan, incluidas altas, bajas y null", () => {
+    const base = { t: { host: "a", port: 1 }, gone: 1, dropped: 2, same: [1] };
+    const central = { t: { host: "a", port: 2 }, dropped: 2, same: [1], added: { x: 1 } };
+    const mine = { t: { host: "b", port: 1 }, gone: 1, same: [1], explicit: null };
+    expect(mergeThreeWay(base, central, mine)).toEqual({
+      merged: { t: { host: "b", port: 2 }, same: [1], added: { x: 1 }, explicit: null },
+      conflicts: [],
+    });
   });
 
-  it("no hay diferencia por el orden de las claves", () => {
-    expect(mergePatchBetween({ a: [{ x: 1, y: 2 }] }, { a: [{ y: 2, x: 1 }] })).toEqual({});
+  it("nombra cada ruta que ambos cambiaron distinto, y las listas cuentan enteras", () => {
+    const base = { t: { host: "a" }, automations: [{ id: 1 }], z: 1 };
+    const central = { t: { host: "b" }, automations: [{ id: 1 }, { id: 2 }] };
+    const mine = { t: { host: "c" }, automations: [{ id: 9 }], z: 3 };
+    expect(mergeThreeWay(base, central, mine).conflicts).toEqual([
+      { path: ["t", "host"], central: "b", mine: "c" },
+      { path: ["automations"], central: [{ id: 1 }, { id: 2 }], mine: [{ id: 9 }] },
+      { path: ["z"], central: undefined, mine: 3 },
+    ]);
+  });
+
+  it("el mismo cambio de los dos no es un conflicto", () => {
+    expect(mergeThreeWay({ a: [1], b: 1 }, { a: [2] }, { a: [2] })).toEqual({
+      merged: { a: [2] },
+      conflicts: [],
+    });
+  });
+
+  it("si ambos agregan el mismo objeto, compara por dentro", () => {
+    expect(mergeThreeWay({}, { t: { a: 1, k: 1 } }, { t: { b: 2, k: 2 } })).toEqual({
+      merged: { t: { a: 1, b: 2, k: 2 } },
+      conflicts: [{ path: ["t", "k"], central: 1, mine: 2 }],
+    });
+  });
+});
+
+describe("setAtPath", () => {
+  it("cambia una sola ruta; undefined la quita", () => {
+    const root = { t: { a: 1, b: 2 }, c: 3 };
+    expect(setAtPath(root, ["t", "a"], null)).toEqual({ t: { a: null, b: 2 }, c: 3 });
+    expect(setAtPath(root, ["t", "a"], undefined)).toEqual({ t: { b: 2 }, c: 3 });
+    expect(root).toEqual({ t: { a: 1, b: 2 }, c: 3 });
   });
 });
 

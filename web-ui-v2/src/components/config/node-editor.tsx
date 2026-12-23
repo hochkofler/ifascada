@@ -14,9 +14,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { Form } from "@/components/ui/form";
 import { AdvancedJson } from "./advanced-json";
+import { ConflictList, type ConflictItem } from "./conflict-list";
 import { FailureNotice } from "./failure-notice";
 import { PanelBody, PanelFooter, PanelHeader } from "./panel-layout";
-import { useNodeEditor, type CatalogNode, type NodeEditorOptions } from "./use-node-editor";
+import { conflictId, type Conflict } from "./rebase";
+import {
+  useNodeEditor,
+  type CatalogNode,
+  type NodeEditorOptions,
+  type NodeSpec,
+} from "./use-node-editor";
 
 /** Textos del panel. En «Agregar equipo» cambian según el paso. */
 export type EditorTexts = {
@@ -81,6 +88,31 @@ function StatusActions({
   );
 }
 
+/** Nombra cada conflicto como lo hace el formulario, o por su ruta si está en el JSON. */
+function useConflictItems<N extends CatalogNode>(
+  conflicts: Conflict[],
+  spec: NodeSpec<N>
+): ConflictItem[] {
+  const { t } = useTranslation();
+  return conflicts.map((conflict) => {
+    const id = conflictId(conflict);
+    if ("field" in conflict) {
+      const { field } = conflict;
+      const options = spec.options?.[field];
+      const show = (value: string) => {
+        if (value.trim() === "") return t("config.form.conflict.empty");
+        return options ? t(`${options}.${value}`, { defaultValue: value }) : value;
+      };
+      const label = t(field === "name" ? "config.form.name" : spec.label(field));
+      return { id, label, central: show(conflict.central), mine: show(conflict.mine) };
+    }
+    const show = (value: unknown) =>
+      value === undefined ? t("config.form.conflict.absent") : JSON.stringify(value, null, 2);
+    const label = conflict.path.join(" › ");
+    return { id, label, central: show(conflict.central), mine: show(conflict.mine) };
+  });
+}
+
 /** Alta o edición de un nodo del catálogo. Va dentro de un `Sheet`. */
 export function NodeEditor<N extends CatalogNode>({
   texts,
@@ -96,6 +128,8 @@ export function NodeEditor<N extends CatalogNode>({
   const { t } = useTranslation();
   const editor = useNodeEditor(options);
   const { base, json, busy } = editor;
+  const conflicts = useConflictItems(editor.conflicts, options.spec);
+  const undecided = conflicts.length > 0;
 
   return (
     <Form {...editor.form}>
@@ -103,9 +137,16 @@ export function NodeEditor<N extends CatalogNode>({
         <PanelHeader title={texts.title} description={texts.description} />
         <PanelBody>
           {texts.notice}
+          <ConflictList items={conflicts} onChoose={editor.resolve} />
           {columnFields}
           {json ? (
-            <AdvancedJson value={json.text} onChange={editor.editJson} invalid={json.invalid} />
+            <AdvancedJson
+              value={json.text}
+              onChange={editor.editJson}
+              invalid={json.invalid}
+              // Mientras se guarda o recarga, lo que se escribiera se perdería.
+              readOnly={busy || undecided}
+            />
           ) : (
             metadataFields
           )}
@@ -114,6 +155,7 @@ export function NodeEditor<N extends CatalogNode>({
             size="sm"
             variant="ghost"
             className="justify-self-start"
+            disabled={undecided}
             onClick={json ? editor.closeJson : editor.openJson}
           >
             {t(
@@ -127,17 +169,16 @@ export function NodeEditor<N extends CatalogNode>({
           {base && !json && (
             <StatusActions
               node={base}
-              busy={busy}
+              busy={busy || undecided}
               onToggle={() => void editor.toggleEnabled()}
               onRemove={() => void editor.remove()}
             />
           )}
         </PanelBody>
         <PanelFooter
-          busy={busy}
+          blocked={busy || undecided}
           submitLabel={texts.submitLabel}
           closeLabel={texts.closeLabel}
-          onClose={options.onClose}
         >
           <FailureNotice
             failure={editor.failure}
