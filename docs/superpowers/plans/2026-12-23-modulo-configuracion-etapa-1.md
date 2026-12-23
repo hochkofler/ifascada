@@ -29,7 +29,7 @@ $env:CENTRAL_PG_DSN = "host=127.0.0.1 port=45433 user=postgres password=postgres
 - Guardar un formulario modifica solo las claves que maneja; el resto de `metadata_json` queda intacto.
 - Ver es libre; toda escritura de `/api/config/*` exige la clave `CENTRAL_CONFIG_EDIT_KEY`. Sin esa variable, la edición está deshabilitada.
 - Aplicar usa `edge_control_command`, nunca `config/apply` por MQTT.
-- Migración nueva: `0023`, reaplicable, agregada a `docker/db-seed.sh`. En producción se aplica **antes** de desplegar el central nuevo.
+- Migración nueva: `0024` (la `0023` es del módulo de diagramas), reaplicable, agregada a `docker/db-seed.sh`. En producción se aplica **antes** de desplegar el central nuevo.
 - En esta PC, compilar con `CARGO_BUILD_JOBS=2`: sin límite, el workspace ya agotó la memoria.
 - `central-server` no puede depender de `infrastructure`: arrastra `tokio-serial` y su dependencia de `libudev` en Linux.
 - Errores de la API nueva: JSON `{"code": "...", "message": "..."}`, con `message` en español. `ApiError.userMessage` ya lo lee.
@@ -48,7 +48,7 @@ $env:CENTRAL_PG_DSN = "host=127.0.0.1 port=45433 user=postgres password=postgres
 | Archivo | Responsabilidad |
 |---|---|
 | `crates/driver-config/src/{lib,modbus,s7,serial,tag}.rs` | Gramática y parámetros de drivers, sin E/S |
-| `crates/central-server/migrations/0023_config_publishing.sql` | Versiones, auditoría y `enabled` |
+| `crates/central-server/migrations/0024_config_publishing.sql` | Versiones, auditoría y `enabled` |
 | `crates/central-server/src/config/payload.rs` | Armar el payload desde el catálogo |
 | `.../config/versions.rs` | Leer, crear versión base, publicar y volver atrás |
 | `.../config/catalog.rs` | Lectura del árbol y escrituras |
@@ -139,7 +139,7 @@ reason = CASE WHEN EXCLUDED.state = 'connected' THEN NULL
 ### Task 3: Versiones publicadas
 
 **Files:**
-- Create: `crates/central-server/migrations/0023_config_publishing.sql`, `crates/central-server/src/config/{mod,payload,versions}.rs`, `crates/central-server/tests/common/mod.rs`
+- Create: `crates/central-server/migrations/0024_config_publishing.sql`, `crates/central-server/src/config/{mod,payload,versions}.rs`, `crates/central-server/tests/common/mod.rs`
 - Modify: `crates/central-server/src/{lib,api}.rs`, `docker/db-seed.sh`, listas de migraciones de los tests que consultan `/api/edge/config/*`
 - Test: `crates/central-server/tests/config_versions_tests.rs`
 
@@ -171,7 +171,7 @@ pub async fn latest_version<C: GenericClient>(c: &C, edge_code: &str) -> Result<
 pub async fn ensure_baseline(tx: &Transaction<'_>, edge_id: i64, edge_code: &str, author: &str) -> Result<(), tokio_postgres::Error>;
 ```
 
-`tests/common/mod.rs`: `test_dsn() -> Option<String>`, `connect_pg`, `run_migrations` (lista hasta `0023`, más `0020`), `free_port`, `wait_health`, `spawn_api(edit_key: Option<&str>) -> String` (URL base) y `seed_scale_edge(&Client) -> SeededEdge { site, edge, conn, device, tag }`, tomados de `api_edge_config_contract_tests.rs`.
+`tests/common/mod.rs`: `test_dsn() -> Option<String>`, `connect_pg`, `run_migrations` (lista hasta `0024`, más `0020`), `free_port`, `wait_health`, `spawn_api(edit_key: Option<&str>) -> String` (URL base) y `seed_scale_edge(&Client) -> SeededEdge { site, edge, conn, device, tag }`, tomados de `api_edge_config_contract_tests.rs`.
 
 - [ ] **Step 1:** Tests que fallan:
 
@@ -181,12 +181,12 @@ pub async fn ensure_baseline(tx: &Transaction<'_>, edge_id: i64, edge_code: &str
 //     enroll, check y runtime devuelven el hash de la versión 1
 // base_de_edge_sin_conexiones: payload == r#"{"automations":[],"connections":[]}"#, no el archivo de ejemplo
 // modo_borrador_omite_desactivados: tag, equipo (también en device_unit_map) y conexión con enabled=false no aparecen
-// migracion_reaplicable: ejecutar 0023 dos veces no falla
+// migracion_reaplicable: ejecutar 0024 dos veces no falla
 ```
 
 - [ ] **Step 2:** `cargo test -p central-server --test config_versions_tests` → falla.
 - [ ] **Step 3:** Escribir la migración. Mover `build_runtime_payload_from_db` y sus funciones auxiliares a `payload.rs` sin alterar orden ni valores por defecto. `read_runtime_payload_and_hash` devuelve la última versión y, si no hay, sigue el camino actual.
-- [ ] **Step 4:** Agregar `0023` después de `0021` en `db-seed.sh`.
+- [ ] **Step 4:** Agregar `0024` al final de la lista en `db-seed.sh`.
 - [ ] **Step 5:** `cargo test -p central-server` → aprobado, incluidos los tests de contrato anteriores.
 - [ ] **Step 6:** Commit: `feat(central): servir al edge la ultima configuracion publicada`
 
@@ -463,6 +463,6 @@ expect(proposeCanonical({ site: "plant-a", device: "TH-B01", signal: "Humedad re
   - Criterio 4: aplicar sin supervisor; el proceso sigue vivo y aparece «Esperando reinicio».
   - Criterio 5: editar un nombre en una conexión con automatizaciones; el payload las conserva iguales.
   - Criterio 6: publicar un driver que ese agente no tiene (compilado sin registrarlo y sin informar la lista) → «No aplicada»; volver atrás lo recupera.
-- [ ] **Step 3:** Documentar: borrador y publicación; `CENTRAL_CONFIG_EDIT_KEY` y su límite (compartida y sin cifrar por HTTP); que un cambio por SQL en un edge administrado queda pendiente hasta publicarlo; orden de despliegue (migración `0023` → central → web → agentes); y que volver a un central anterior haría que el edge lea otra vez el borrador en vivo.
+- [ ] **Step 3:** Documentar: borrador y publicación; `CENTRAL_CONFIG_EDIT_KEY` y su límite (compartida y sin cifrar por HTTP); que un cambio por SQL en un edge administrado queda pendiente hasta publicarlo; orden de despliegue (migración `0024` → central → web → agentes); y que volver a un central anterior haría que el edge lea otra vez el borrador en vivo.
 - [ ] **Step 4:** `cargo test --workspace` con `CENTRAL_PG_DSN`, y `npm test` y `npm run build` → aprobado. Quitar el contenedor `ifascada-cfgtest`.
 - [ ] **Step 5:** Commit: `docs: configuracion desde el panel, publicacion y despliegue`
