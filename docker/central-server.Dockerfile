@@ -1,4 +1,6 @@
-FROM rust:1-bookworm AS builder
+# Misma version fija que central-server/Dockerfile, y por el mismo motivo. Subir las dos juntas.
+ARG RUST_VERSION=1.90
+FROM rust:${RUST_VERSION}-bookworm AS builder
 WORKDIR /app
 ENV CARGO_TARGET_DIR=/app/target
 
