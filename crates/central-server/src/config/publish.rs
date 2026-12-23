@@ -6,7 +6,7 @@ use super::versions::latest_version;
 use super::{payload_hash, ConfigError};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use tokio_postgres::Client;
@@ -16,9 +16,18 @@ use tokio_postgres::Client;
 pub struct PublishRequest {
     /// El de la revision que vio quien publica.
     draft_hash: String,
+    /// La version contra la que se comparo; `null` si el edge no tenia ninguna. Es obligatoria: una
+    /// vuelta atras no cambia el borrador, asi que el hash solo no la delata.
+    #[serde(deserialize_with = "required")]
+    base_version: Option<i32>,
     comment: Option<String>,
     #[serde(default)]
     confirm_drivers: bool,
+}
+
+/// Sin esto, serde toma un campo `Option` ausente por `null`.
+fn required<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<i32>, D::Error> {
+    Option::deserialize(deserializer)
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,6 +93,14 @@ pub async fn publish(
     let current = latest_version(&edit.tx, edge_code)
         .await?
         .ok_or_else(ConfigError::internal)?;
+    // La version base recien creada no la vio nadie: al revisar, el edge no tenia versiones.
+    let reviewable = (!edit.baseline_created).then_some(current.version);
+    if request.base_version != reviewable {
+        return Err(ConfigError::conflict(
+            "version_changed",
+            "La versión vigente del edge cambió después de que revisó los cambios. Revíselos de nuevo antes de aplicarlos.",
+        ));
+    }
     let review = review_draft(&edit.tx, edit.edge.id, edge_code).await?;
     if review.draft_hash != request.draft_hash {
         return Err(ConfigError::conflict(
@@ -187,7 +204,7 @@ async fn check_supported(edit: &Edit<'_>, needed: &BTreeSet<String>) -> Result<b
         .tx
         .query_opt(
             "SELECT payload_json->'supported_drivers' FROM edge_health_events
-             WHERE edge_id = $1 ORDER BY ts DESC LIMIT 1",
+             WHERE edge_id = $1 AND ts <= NOW() ORDER BY ts DESC LIMIT 1",
             &[&edit.edge.id],
         )
         .await?

@@ -304,13 +304,27 @@ fn check_shared_ports(connections: &[Value], issues: &mut Vec<ConfigIssue>) {
     }
 }
 
-/// Solo SerialAscii tiene modo simulado.
 fn uses_serial_port(driver: &str, transport: &Value) -> bool {
-    match driver {
-        "ModbusRTU" => true,
-        "SerialAscii" => transport["mock"]["enabled"] != true,
-        _ => false,
-    }
+    matches!(driver, "ModbusRTU" | "SerialAscii") && !is_simulated(driver, transport)
+}
+
+/// Solo SerialAscii tiene modo simulado.
+fn is_simulated(driver: &str, transport: &Value) -> bool {
+    driver == "SerialAscii" && transport["mock"]["enabled"] == true
+}
+
+/// Los codigos de las conexiones que informarian pesos simulados en vez de los de la balanza.
+pub(super) fn simulated_connections(payload: &Value) -> Vec<String> {
+    payload["connections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| {
+            let driver = canonical_driver(text(&c["driver_type"])).unwrap_or_default();
+            is_simulated(driver, &c["transport"])
+        })
+        .map(|c| text(&c["id"]).to_string())
+        .collect()
 }
 
 fn serial_port(transport: &Value) -> &str {

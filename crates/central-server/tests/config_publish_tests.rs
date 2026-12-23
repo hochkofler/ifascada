@@ -4,7 +4,7 @@ use central_server::config::{build_payload, payload_hash, PayloadMode};
 use central_server::messages::HealthRuntimeMessage;
 use central_server::persistence::postgres::PostgresCentralPersistence;
 use central_server::persistence::CentralPersistence;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use common::{
     connect_pg, nonce, run_migrations, seed_edge, seed_scale_edge, spawn_api, spawn_api_waiting,
     test_dsn, ENROLL_TOKEN,
@@ -47,10 +47,15 @@ impl Api {
 
     /// Publica el borrador tal como esta ahora.
     async fn publish_now(&self, edge: &str) -> Value {
-        let hash = self.review(edge).await["draft_hash"].clone();
         let path = format!("{edge}/publish");
-        self.ok(Method::POST, &path, json!({"draft_hash": hash, "confirm_drivers": true}))
-            .await
+        self.ok(Method::POST, &path, self.reviewed(edge, true).await).await
+    }
+
+    /// El cuerpo para publicar lo que muestra la revision en este momento.
+    async fn reviewed(&self, edge: &str, confirm: bool) -> Value {
+        let review = self.review(edge).await;
+        json!({"draft_hash": review["draft_hash"], "base_version": review["base_version"],
+               "confirm_drivers": confirm})
     }
 
     async fn rollback(&self, edge: &str, version: i32, expected: i32) -> (u16, Value) {
@@ -136,6 +141,16 @@ async fn setup() -> Option<(Client, Api)> {
 
 /// El latido entra por el mismo camino que en produccion.
 async fn heartbeat(site: &str, edge: &str, hash: Option<&str>, drivers: Option<&[&str]>) {
+    heartbeat_at(Utc::now(), site, edge, hash, drivers).await;
+}
+
+async fn heartbeat_at(
+    timestamp: DateTime<Utc>,
+    site: &str,
+    edge: &str,
+    hash: Option<&str>,
+    drivers: Option<&[&str]>,
+) {
     let message = HealthRuntimeMessage {
         schema_version: 1,
         source: edge.to_string(),
@@ -148,7 +163,7 @@ async fn heartbeat(site: &str, edge: &str, hash: Option<&str>, drivers: Option<&
         config_last_check_at: None,
         agent_version: Some("0.1.0+abc1234".to_string()),
         supported_drivers: drivers.map(|d| d.iter().map(|d| d.to_string()).collect()),
-        timestamp: Utc::now(),
+        timestamp,
     };
     PostgresCentralPersistence::connect(&test_dsn().unwrap())
         .await
@@ -225,7 +240,8 @@ async fn publicar_ok() {
     let (status, body) = api
         .publish(
             &s.edge,
-            json!({"draft_hash": hash, "comment": " Nombre nuevo ", "confirm_drivers": false}),
+            json!({"draft_hash": hash, "base_version": 1, "comment": " Nombre nuevo ",
+                   "confirm_drivers": false}),
         )
         .await;
 
@@ -289,7 +305,7 @@ async fn publicar_con_errores() {
     assert_eq!(review["issues"].as_array().unwrap().len(), 1, "{review}");
 
     let got = api
-        .publish(&s.edge, json!({"draft_hash": review["draft_hash"], "confirm_drivers": true}))
+        .publish(&s.edge, api.reviewed(&s.edge, true).await)
         .await;
     assert_error(&got, 422, "invalid_draft");
     assert_eq!(got.1["issues"], review["issues"]);
@@ -303,31 +319,132 @@ async fn borrador_cambio() {
     let Some((db, api)) = setup().await else { return };
     let s = seed_scale_edge(&db).await;
     api.rename_tag(&s.edge, &s.tag, "Uno").await;
-    let seen = api.review(&s.edge).await["draft_hash"].clone();
+    let seen = api.reviewed(&s.edge, true).await;
     api.rename_tag(&s.edge, &s.tag, "Dos").await;
 
-    let got = api
-        .publish(&s.edge, json!({"draft_hash": seen, "confirm_drivers": true}))
-        .await;
+    let got = api.publish(&s.edge, seen).await;
     assert_error(&got, 409, "draft_changed");
     assert_eq!(versions(&db, &s.edge).await.len(), 1);
     assert_eq!(orders(&db, &s.edge).await, []);
+}
+
+/// Volver atras no toca el borrador: solo la version revisada delata que hubo otra publicacion.
+#[tokio::test]
+async fn publicar_no_deshace_una_vuelta_atras_que_no_se_reviso() {
+    let Some((db, api)) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    for name in ["Uno", "Dos"] {
+        api.rename_tag(&s.edge, &s.tag, name).await;
+        api.publish_now(&s.edge).await;
+    }
+    api.rename_tag(&s.edge, &s.tag, "Tres").await;
+    let seen = api.reviewed(&s.edge, true).await;
+    assert_eq!(seen["base_version"], 3);
+    assert_eq!(api.rollback(&s.edge, 2, 3).await.0, 200);
+    let before = (
+        versions(&db, &s.edge).await,
+        orders(&db, &s.edge).await,
+        audit_actions(&db, &s.edge).await,
+    );
+
+    assert_error(&api.publish(&s.edge, seen.clone()).await, 409, "version_changed");
+
+    let after = (
+        versions(&db, &s.edge).await,
+        orders(&db, &s.edge).await,
+        audit_actions(&db, &s.edge).await,
+    );
+    assert_eq!(after, before, "un rechazo no escribe nada");
+    let again = api.reviewed(&s.edge, true).await;
+    assert_eq!(again["draft_hash"], seen["draft_hash"], "el hash no lo delata");
+    let (status, body) = api.publish(&s.edge, again).await;
+    assert_eq!((status, &body["version"]), (200, &json!(5)), "{body}");
+}
+
+#[tokio::test]
+async fn version_revisada_en_un_edge_sin_versiones() {
+    let Some((db, api)) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    disable_tag(&db, &s.tag).await;
+    let seen = api.reviewed(&s.edge, true).await;
+    assert_eq!(seen["base_version"], Value::Null);
+    // La version 1 no existia al revisar.
+    let mut invented = seen.clone();
+    invented["base_version"] = json!(1);
+    assert_error(&api.publish(&s.edge, invented).await, 409, "version_changed");
+    let mut missing = seen.clone();
+    missing.as_object_mut().unwrap().remove("base_version");
+    assert_error(&api.publish(&s.edge, missing).await, 422, "invalid_request");
+    assert_eq!(versions(&db, &s.edge).await.len(), 0);
+
+    let (status, body) = api.publish(&s.edge, seen).await;
+    assert_eq!((status, &body["version"]), (200, &json!(2)), "{body}");
+}
+
+#[tokio::test]
+async fn otra_persona_administro_el_edge_despues_de_la_revision() {
+    let Some((db, api)) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    disable_tag(&db, &s.tag).await;
+    let seen = api.reviewed(&s.edge, true).await;
+    // Cambia el nombre del edge, que no viaja en la configuracion: el hash queda igual.
+    let revision = api.summary(&s.edge).await["revision"].clone();
+    api.ok(Method::PATCH, &s.edge, json!({"revision": revision, "name": "Balanzas"})).await;
+    assert_eq!(api.review(&s.edge).await["draft_hash"], seen["draft_hash"]);
+
+    assert_error(&api.publish(&s.edge, seen).await, 409, "version_changed");
+    assert_eq!(versions(&db, &s.edge).await.len(), 1);
+    assert_eq!(orders(&db, &s.edge).await, []);
+}
+
+/// Con el reloj del agente adelantado, un latido taparia a todos los siguientes.
+#[tokio::test]
+async fn un_latido_con_fecha_futura_no_congela_lo_informado() {
+    let Some((db, api)) = setup().await else { return };
+    let (site, edge) = seed_edge(&db).await;
+    api.add_connection(&edge, "S7").await;
+    let tomorrow = Utc::now() + chrono::Duration::days(1);
+    heartbeat_at(tomorrow, &site, &edge, Some("viejo"), Some(&["ModbusTCP"])).await;
+    let stored_in_future: bool = db
+        .query_one(
+            "SELECT bool_or(h.ts > now()) FROM edge_health_events h
+             JOIN edges e ON e.id = h.edge_id WHERE e.edge_code = $1",
+            &[&edge],
+        )
+        .await
+        .expect("stored")
+        .get(0);
+    assert!(!stored_in_future);
+    assert_eq!(api.summary(&edge).await["reported_hash"], "viejo");
+
+    // Uno guardado por un central anterior conserva su fecha futura.
+    db.execute(
+        "INSERT INTO edge_health_events (edge_id, status, payload_json, ts)
+         SELECT id, 'ok', '{\"config_hash\":\"futuro\",\"supported_drivers\":[]}', now() + interval '1 day'
+         FROM edges WHERE edge_code = $1",
+        &[&edge],
+    )
+    .await
+    .expect("future heartbeat");
+    heartbeat(&site, &edge, Some("nuevo"), Some(&["S7"])).await;
+
+    assert_eq!(api.summary(&edge).await["reported_hash"], "nuevo");
+    let (status, body) = api.publish(&edge, api.reviewed(&edge, false).await).await;
+    assert_eq!(status, 200, "{body}");
 }
 
 #[tokio::test]
 async fn sin_cambios() {
     let Some((db, api)) = setup().await else { return };
     let s = seed_scale_edge(&db).await;
-    let body = json!({"draft_hash": api.review(&s.edge).await["draft_hash"], "confirm_drivers": true});
+    let body = api.reviewed(&s.edge, true).await;
     assert_error(&api.publish(&s.edge, body).await, 409, "nothing_to_publish");
     assert_eq!(versions(&db, &s.edge).await.len(), 0, "un rechazo no deja version base");
 
     // Tras publicar, el mismo borrador ya no tiene nada nuevo.
     api.rename_tag(&s.edge, &s.tag, "Peso").await;
-    let hash = api.publish_now(&s.edge).await["config_hash"].clone();
-    let got = api
-        .publish(&s.edge, json!({"draft_hash": hash, "confirm_drivers": true}))
-        .await;
+    api.publish_now(&s.edge).await;
+    let got = api.publish(&s.edge, api.reviewed(&s.edge, true).await).await;
     assert_error(&got, 409, "nothing_to_publish");
     assert_eq!(orders(&db, &s.edge).await.len(), 1);
 }
@@ -357,11 +474,8 @@ async fn driver_faltante() {
     let code = api.add_connection(&edge, "S7").await;
     // El registro del agente distingue mayusculas: "s7" no alcanza.
     heartbeat(&site, &edge, None, Some(&["ModbusTCP", "s7"])).await;
-    let hash = api.review(&edge).await["draft_hash"].clone();
     for confirm in [false, true] {
-        let got = api
-            .publish(&edge, json!({"draft_hash": hash, "confirm_drivers": confirm}))
-            .await;
+        let got = api.publish(&edge, api.reviewed(&edge, confirm).await).await;
         assert_error(&got, 422, "unsupported_driver");
         assert_eq!(got.1["drivers"], json!(["S7"]), "{code}");
     }
@@ -369,7 +483,7 @@ async fn driver_faltante() {
 
     heartbeat(&site, &edge, None, Some(&["S7"])).await;
     let (status, body) = api
-        .publish(&edge, json!({"draft_hash": hash, "confirm_drivers": false}))
+        .publish(&edge, api.reviewed(&edge, false).await)
         .await;
     assert_eq!(status, 200, "{body}");
 }
@@ -386,14 +500,13 @@ async fn driver_desconocido() {
         // La balanza ya estaba publicada: no hace falta confirmarla.
         let driver = if with_heartbeat { "Simulator" } else { "S7" };
         api.add_connection(&s.edge, driver).await;
-        let hash = api.review(&s.edge).await["draft_hash"].clone();
         let got = api
-            .publish(&s.edge, json!({"draft_hash": hash, "confirm_drivers": false}))
+            .publish(&s.edge, api.reviewed(&s.edge, false).await)
             .await;
         assert_error(&got, 409, "confirm_drivers");
         assert_eq!(got.1["drivers"], json!([driver]));
         let (status, body) = api
-            .publish(&s.edge, json!({"draft_hash": hash, "confirm_drivers": true}))
+            .publish(&s.edge, api.reviewed(&s.edge, true).await)
             .await;
         assert_eq!(status, 200, "{body}");
     }
@@ -443,14 +556,14 @@ async fn publicaciones_simultaneas() {
     let Some((db, api)) = setup().await else { return };
     let s = seed_scale_edge(&db).await;
     api.rename_tag(&s.edge, &s.tag, "Peso").await;
-    let body = json!({"draft_hash": api.review(&s.edge).await["draft_hash"], "confirm_drivers": true});
+    let body = api.reviewed(&s.edge, true).await;
     let (a, b) = tokio::join!(
         api.publish(&s.edge, body.clone()),
         api.publish(&s.edge, body.clone())
     );
     let (won, lost) = if a.0 == 200 { (a, b) } else { (b, a) };
     assert_eq!((won.0, &won.1["version"]), (200, &json!(2)), "{}", won.1);
-    assert_error(&lost, 409, "nothing_to_publish");
+    assert_error(&lost, 409, "version_changed");
     assert_eq!(versions(&db, &s.edge).await.len(), 2);
     assert_eq!(orders(&db, &s.edge).await.len(), 1);
 }
@@ -460,7 +573,7 @@ async fn si_falla_la_orden_no_queda_la_version() {
     let Some((db, api)) = setup().await else { return };
     let s = seed_scale_edge(&db).await;
     api.rename_tag(&s.edge, &s.tag, "Peso").await;
-    let hash = api.review(&s.edge).await["draft_hash"].clone();
+    let body = api.reviewed(&s.edge, true).await;
     let trigger = format!("falla_{}", nonce());
     db.batch_execute(&format!(
         "CREATE FUNCTION {trigger}() RETURNS trigger LANGUAGE plpgsql AS
@@ -471,7 +584,6 @@ async fn si_falla_la_orden_no_queda_la_version() {
     ))
     .await
     .expect("trigger");
-    let body = json!({"draft_hash": hash, "confirm_drivers": true});
     let got = api.publish(&s.edge, body.clone()).await;
     db.batch_execute(&format!(
         "DROP TRIGGER {trigger} ON edge_control_command; DROP FUNCTION {trigger}();"
@@ -666,7 +778,7 @@ async fn una_version_ilegible_no_oculta_a_los_demas_edges() {
     assert_eq!(api.summary(&good.edge).await["apply_state"], "unmanaged");
     assert_eq!(api.summary(&bad.edge).await["published_version"], 1);
     let got = api
-        .publish(&bad.edge, json!({"draft_hash": "x", "confirm_drivers": true}))
+        .publish(&bad.edge, json!({"draft_hash": "x", "base_version": 1, "confirm_drivers": true}))
         .await;
     assert_error(&got, 500, "internal");
 }
@@ -689,6 +801,7 @@ async fn balanza_simulada_llega_al_agente() {
         api.ok(Method::POST, &format!("{edge}/{path}"), body).await;
     }
     assert_eq!(api.review(&edge).await["issues"], json!([]), "no necesita puerto");
+    assert_eq!(api.review(&edge).await["simulated"], json!(["SIM"]));
     let legacy = build_payload(&db, &edge, PayloadMode::Legacy).await.unwrap().unwrap();
     assert!(!legacy.contains("mock"), "un edge sin versiones recibe los bytes de siempre");
 

@@ -94,7 +94,8 @@ async fn editar_el_nombre_de_un_tag_es_un_solo_cambio() {
                 "kind": "changed",
                 "fields": [{"path": "name", "before": s.tag, "after": "Peso neto"}]
             }],
-            "issues": []
+            "issues": [],
+            "simulated": []
         })
     );
 }
@@ -140,7 +141,8 @@ async fn edge_sin_conexiones_y_edge_desconocido() {
             "draft_hash": payload_hash(r#"{"automations":[],"connections":[]}"#),
             "base_version": null,
             "changes": [],
-            "issues": []
+            "issues": [],
+            "simulated": []
         })
     );
     let (status, body) = get(&base, "no-existe/review").await;
@@ -372,4 +374,41 @@ async fn esclavo_invalido_en_el_catalogo() {
     });
     assert_eq!(issues, expected, "{body:#}");
     assert_eq!(body["draft_hash"], draft_hash(&db, &edge).await);
+}
+
+/// El modo simulado olvidado en una balanza real se nombra aunque no aparezca como error.
+#[tokio::test]
+async fn nombra_las_conexiones_con_pesos_simulados() {
+    let Some((db, base)) = setup().await else {
+        return;
+    };
+    let s = seed_scale_edge(&db).await;
+    let set = |driver: &'static str, enabled: bool, mock: Value| {
+        let (db, edge) = (&db, &s.edge);
+        async move {
+            db.execute(
+                "UPDATE connections SET driver_type = $2, enabled = $3,
+                        metadata_json = jsonb_set(metadata_json, '{transport,mock}', $4)
+                 WHERE edge_id = (SELECT id FROM edges WHERE edge_code = $1)",
+                &[edge, &driver, &enabled, &mock],
+            )
+            .await
+            .expect("mock");
+        }
+    };
+    let on = json!({"enabled": true, "frames": ["1 g"]});
+    let simulated = || async { review(&base, &s.edge).await["simulated"].clone() };
+    assert_eq!(simulated().await, json!([]));
+
+    set("SerialAscii", true, on.clone()).await;
+    assert_eq!(simulated().await, json!([s.conn]));
+    assert_eq!(count_versions(&db, &s.edge).await, 0);
+
+    set("SerialAscii", true, json!({"enabled": false, "frames": ["1 g"]})).await;
+    assert_eq!(simulated().await, json!([]));
+    // Una conexion desactivada no se publica, y los demas drivers ignoran `mock`.
+    set("SerialAscii", false, on.clone()).await;
+    assert_eq!(simulated().await, json!([]));
+    set("ModbusRTU", true, on).await;
+    assert_eq!(simulated().await, json!([]));
 }

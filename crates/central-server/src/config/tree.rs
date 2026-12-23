@@ -134,7 +134,8 @@ async fn read_summaries(
              LEFT JOIN edge_control_command o
                     ON o.edge_code = e.edge_code AND o.request_id = v.restart_request_id
              LEFT JOIN LATERAL (
-                 SELECT payload_json, ts FROM edge_health_events WHERE edge_id = e.id
+                 SELECT payload_json, ts FROM edge_health_events
+                 WHERE edge_id = e.id AND ts <= NOW()
                  ORDER BY ts DESC LIMIT 1
              ) h ON TRUE
              WHERE $1::bigint IS NULL OR e.id = $1

@@ -670,10 +670,11 @@ impl CentralPersistence for PostgresCentralPersistence {
         } else {
             None
         };
+        // Con el reloj del agente adelantado, este latido taparia a los siguientes.
         self.client
             .execute(
                 "INSERT INTO edge_health_events (edge_id, status, payload_json, ts)
-                 VALUES ($1, $2, $3, $4)",
+                 VALUES ($1, $2, $3, LEAST($4::timestamptz, NOW()))",
                 &[&edge_id, &msg.status, &payload, &msg.timestamp],
             )
             .await?;

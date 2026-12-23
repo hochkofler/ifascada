@@ -318,6 +318,8 @@ async fn begin_transaction(client: &mut Client) -> Result<Transaction<'_>, Confi
 pub(super) struct Edit<'a> {
     pub(super) tx: Transaction<'a>,
     pub(super) edge: EdgeRow,
+    /// El edge no tenia versiones antes de esta escritura.
+    pub(super) baseline_created: bool,
     pub(super) edge_code: &'a str,
     pub(super) operator: &'a str,
 }
@@ -330,10 +332,11 @@ impl<'a> Edit<'a> {
     ) -> Result<Self, ConfigError> {
         let tx = begin_transaction(client).await?;
         let edge = find_edge(&tx, edge_code, "FOR NO KEY UPDATE OF e").await?;
-        ensure_baseline(&tx, edge.id, edge_code, operator).await?;
+        let baseline_created = ensure_baseline(&tx, edge.id, edge_code, operator).await?;
         Ok(Self {
             tx,
             edge,
+            baseline_created,
             edge_code,
             operator,
         })
@@ -591,12 +594,13 @@ pub async fn create_edge(
         name,
         revision: row.get(1),
     };
-    ensure_baseline(&tx, edge.id, &code, operator).await?;
+    let baseline_created = ensure_baseline(&tx, edge.id, &code, operator).await?;
     let revision = edge.revision.clone();
     let after = json!({"site_code": edge.site_code, "name": edge.name});
     Edit {
         tx,
         edge,
+        baseline_created,
         edge_code: &code,
         operator,
     }

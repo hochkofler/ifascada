@@ -1,6 +1,6 @@
 //! Revision de un borrador antes de publicarlo: que cambia y que lo impide.
 
-use super::validate::{invalid_slave, valid_slave};
+use super::validate::{invalid_slave, simulated_connections, valid_slave};
 use super::versions::{latest_version, EMPTY_PAYLOAD};
 use super::{
     build_payload, diff_payload, payload_hash, validate_payload, ConfigChange, ConfigError,
@@ -22,6 +22,8 @@ pub struct ConfigReview {
     pub base_version: Option<i32>,
     pub changes: Vec<ConfigChange>,
     pub issues: Vec<ConfigIssue>,
+    /// Conexiones que informarian pesos simulados. No impide publicar: quien publica lo confirma.
+    pub simulated: Vec<String>,
 }
 
 /// Hace varias consultas: `c` debe ser una transaccion con una sola instantanea, o que tenga el
@@ -51,6 +53,7 @@ pub(super) async fn review_draft<C: GenericClient>(
         base_version,
         changes,
         issues,
+        simulated: simulated_connections(&draft),
     })
 }
 

@@ -124,13 +124,13 @@ pub(super) async fn published_codes<C: GenericClient>(
 }
 
 /// Guarda la configuracion vigente como version 1 si el edge todavia no tiene ninguna.
-/// Debe llamarse antes de la primera edicion del catalogo.
+/// Debe llamarse antes de la primera edicion del catalogo. `true` si la creo esta llamada.
 pub async fn ensure_baseline(
     tx: &Transaction<'_>,
     edge_id: i64,
     edge_code: &str,
     author: &str,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<bool, tokio_postgres::Error> {
     let has_versions: bool = tx
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM edge_config_versions WHERE edge_id = $1)",
@@ -139,14 +139,14 @@ pub async fn ensure_baseline(
         .await?
         .get(0);
     if has_versions {
-        return Ok(());
+        return Ok(false);
     }
 
     let payload_json = build_payload(tx, edge_code, PayloadMode::Legacy)
         .await?
         .unwrap_or_else(|| EMPTY_PAYLOAD.to_string());
     // Si otra transaccion crea la version 1 a la vez, el indice unico deja solo la primera.
-    tx.execute(
+    let created = tx.execute(
         "INSERT INTO edge_config_versions (edge_id, version, kind, payload_json, config_hash, author)
          VALUES ($1, 1, 'baseline', $2, $3, $4)
          ON CONFLICT (edge_id, version) DO NOTHING",
@@ -158,5 +158,5 @@ pub async fn ensure_baseline(
         ],
     )
     .await?;
-    Ok(())
+    Ok(created == 1)
 }
