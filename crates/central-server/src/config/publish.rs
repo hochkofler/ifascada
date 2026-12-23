@@ -1,10 +1,11 @@
 //! Publicar el borrador y volver a una version anterior. Las dos encolan el reinicio del edge.
 
 use super::catalog::{find_edge, Edit};
+use super::catalog_copy::{catalog_hash, read_catalog, restore};
+use super::history::stored_version;
 use super::review::{parse, review_draft};
 use super::versions::latest_version;
 use super::{payload_hash, ConfigError};
-use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
@@ -17,7 +18,7 @@ pub struct PublishRequest {
     /// El de la revision que vio quien publica.
     draft_hash: String,
     /// La version contra la que se comparo; `null` si el edge no tenia ninguna. Es obligatoria: una
-    /// vuelta atras no cambia el borrador, asi que el hash solo no la delata.
+    /// mismo borrador puede volver a armarse sobre otra version, y el hash solo no lo delata.
     #[serde(deserialize_with = "required")]
     base_version: Option<i32>,
     comment: Option<String>,
@@ -26,7 +27,11 @@ pub struct PublishRequest {
 }
 
 /// Sin esto, serde toma un campo `Option` ausente por `null`.
-fn required<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<i32>, D::Error> {
+fn required<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
     Option::deserialize(deserializer)
 }
 
@@ -35,6 +40,10 @@ fn required<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<i32>, D
 pub struct RollbackRequest {
     version: i32,
     expected_version: i32,
+    /// El de la vista previa: volver descarta el borrador, y quien confirma tuvo que verlo. `null`
+    /// si la vista previa aviso que el borrador no se restaura.
+    #[serde(deserialize_with = "required")]
+    draft_hash: Option<String>,
     comment: Option<String>,
 }
 
@@ -139,13 +148,15 @@ pub async fn publish(
         kind: "publish",
         source_version: None,
         payload_json: &review.draft_json,
+        catalog: Some(json!(read_catalog(&edit.tx, edit.edge.id).await?)),
         comment: request.comment,
     };
     store(edit, current.version, new).await
 }
 
 /// Publica de nuevo los bytes de una version anterior, sin validarlos con las reglas de hoy: el
-/// edge ya funciono con ellos. No toca el borrador. Ver `publish` sobre el aviso al supervisor.
+/// edge ya funciono con ellos. El borrador vuelve al catalogo de esa version: si conservara los
+/// cambios posteriores, aplicarlo desharia la vuelta. Ver `publish` sobre el aviso al supervisor.
 pub async fn rollback(
     client: &mut Client,
     operator: &str,
@@ -162,26 +173,26 @@ pub async fn rollback(
             "Se publicó otra versión después de que abrió esta página. Actualícela y vuelva a intentarlo.",
         ));
     }
-    let payload_json: String = edit
-        .tx
-        .query_opt(
-            "SELECT payload_json FROM edge_config_versions WHERE edge_id = $1 AND version = $2",
-            &[&edit.edge.id, &request.version],
-        )
-        .await?
-        .ok_or_else(|| {
-            ConfigError::new(
-                StatusCode::NOT_FOUND,
-                "not_found",
-                format!("No existe la versión {} de este edge.", request.version),
-            )
-        })?
-        .get(0);
+    let source = stored_version(&edit.tx, edit.edge.id, edge_code, request.version).await?;
+    let payload_json = source.payload_json;
     check_supported(&edit, &drivers(&payload_json, edge_code)?).await?;
+    let mut catalog = None;
+    if let Some(saved) = &source.catalog {
+        let draft = read_catalog(&edit.tx, edit.edge.id).await?;
+        if request.draft_hash.as_ref() != Some(&catalog_hash(&draft)) {
+            return Err(ConfigError::conflict(
+                "draft_changed",
+                "La configuración sin aplicar cambió después de que la revisó. Revise de nuevo qué se va a descartar antes de volver.",
+            ));
+        }
+        restore(&edit.tx, edit.edge.id, &draft, saved).await?;
+        catalog = Some(json!(read_catalog(&edit.tx, edit.edge.id).await?));
+    }
     let new = NewVersion {
         kind: "rollback",
         source_version: Some(request.version),
         payload_json: &payload_json,
+        catalog,
         comment: request.comment,
     };
     store(edit, current.version, new).await
@@ -230,6 +241,8 @@ struct NewVersion<'a> {
     kind: &'static str,
     source_version: Option<i32>,
     payload_json: &'a str,
+    /// `None`: no se sabe que catalogo corresponde al payload.
+    catalog: Option<Value>,
     comment: Option<String>,
 }
 
@@ -264,8 +277,8 @@ async fn store(
         .execute(
             "INSERT INTO edge_config_versions
              (edge_id, version, kind, source_version, payload_json, config_hash, author, comment,
-              restart_request_id, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())",
+              restart_request_id, catalog_json, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, clock_timestamp())",
             &[
                 &edit.edge.id,
                 &version,
@@ -276,6 +289,7 @@ async fn store(
                 &edit.operator,
                 &comment,
                 &request_id,
+                &new.catalog,
             ],
         )
         .await?;

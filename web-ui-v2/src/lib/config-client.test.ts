@@ -171,7 +171,7 @@ const WRITES: Array<[string, string, unknown, () => Promise<unknown>]> = [
     "POST",
     "/api/config/edges/e/rollback",
     PUBLISHED,
-    () => configApi.rollback("e", { version: 1, expected_version: 2 }),
+    () => configApi.rollback("e", { version: 1, expected_version: 2, draft_hash: "d1" }),
   ],
 ];
 

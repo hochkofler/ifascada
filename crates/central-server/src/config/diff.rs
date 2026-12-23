@@ -46,12 +46,12 @@ pub fn diff_payload(published: &Value, draft: &Value) -> Vec<ConfigChange> {
     changes
 }
 
-struct Element {
-    code: String,
+pub(super) struct Element {
+    pub(super) code: String,
     /// A quien pertenece: distingue los codigos repetidos (tags en dos equipos, automatizaciones
     /// copiadas de un tag a otro).
-    owner: Value,
-    fields: Value,
+    pub(super) owner: Value,
+    pub(super) fields: Value,
 }
 
 #[derive(Default)]
@@ -175,7 +175,7 @@ fn drop_derived_transport(transport: &mut Map<String, Value>, tags: &[Value]) {
     }
 }
 
-fn diff_elements(
+pub(super) fn diff_elements(
     entity: &'static str,
     before: &[Element],
     after: &[Element],

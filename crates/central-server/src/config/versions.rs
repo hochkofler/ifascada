@@ -1,6 +1,7 @@
+use super::catalog_copy::read_catalog;
 use super::{build_payload, payload_hash, ConfigError, PayloadMode};
 use chrono::{DateTime, Utc};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use tokio_postgres::{GenericClient, Transaction};
 use tracing::error;
@@ -145,16 +146,19 @@ pub async fn ensure_baseline(
     let payload_json = build_payload(tx, edge_code, PayloadMode::Legacy)
         .await?
         .unwrap_or_else(|| EMPTY_PAYLOAD.to_string());
+    let catalog = json!(read_catalog(tx, edge_id).await?);
     // Si otra transaccion crea la version 1 a la vez, el indice unico deja solo la primera.
     let created = tx.execute(
-        "INSERT INTO edge_config_versions (edge_id, version, kind, payload_json, config_hash, author)
-         VALUES ($1, 1, 'baseline', $2, $3, $4)
+        "INSERT INTO edge_config_versions (edge_id, version, kind, payload_json, config_hash, author,
+                                           catalog_json)
+         VALUES ($1, 1, 'baseline', $2, $3, $4, $5)
          ON CONFLICT (edge_id, version) DO NOTHING",
         &[
             &edge_id,
             &payload_json,
             &payload_hash(&payload_json),
             &author,
+            &catalog,
         ],
     )
     .await?;

@@ -122,6 +122,7 @@ export const es = {
       before: "Antes",
       after: "Después",
       entity: {
+        edge: "Edge",
         connection: "Conexión",
         device: "Equipo",
         tag: "Tag",
@@ -182,7 +183,18 @@ export const es = {
       rollbackTo: "Volver a la versión {{version}}",
       confirmTitle: "¿Volver a la versión {{version}}?",
       confirmHelp:
-        "Se publicará el contenido de la versión {{version}} como una versión nueva. El borrador se conserva: las diferencias quedarán como cambios sin aplicar.",
+        "Se publicará el contenido de la versión {{version}} como una versión nueva, y la configuración que se edita en el panel quedará igual. Lo creado después no se borra: queda desactivado.",
+      confirmHelpNoDraft:
+        "Se publicará el contenido de la versión {{version}} como una versión nueva. Esa versión se guardó sin copia del borrador, así que el borrador se conserva: las diferencias quedarán como cambios sin aplicar.",
+      showChanges: "Ver cambios de la versión {{version}}",
+      hideChanges: "Ocultar cambios de la versión {{version}}",
+      changesError: "No se pudieron cargar los cambios.",
+      noEdgeChanges: "El edge recibe la misma configuración.",
+      catalogChanges: "Cambios que no van al edge",
+      noCatalog: "Esta comparación no incluye los cambios que no van al edge: no se guardaron.",
+      willChange: "Qué va a cambiar",
+      discarded: "Cambios sin aplicar que se van a perder",
+      acceptDiscard: "Entiendo que estos cambios se pierden",
       confirm: "Sí, volver",
       going: "Volviendo a la versión {{version}}… Espere la respuesta del central.",
       noPrevious: "No hay una versión anterior a la que volver.",
@@ -220,6 +232,12 @@ export const es = {
         address: "La dirección no tiene el formato de este driver.",
       },
       json: {
+        section: "Configuración avanzada",
+        about: {
+          connection: "Lo que no aparece en este formulario se configura en formato JSON.",
+          device: "Lo que no aparece en este formulario se configura en formato JSON.",
+          tag: "Las automatizaciones, la impresión y el tratamiento del valor (pipeline) no aparecen en este formulario: se configuran en formato JSON.",
+        },
         open: "Editar como JSON",
         close: "Volver al formulario",
         discard: "Descartar el JSON y volver al formulario",
@@ -428,7 +446,8 @@ export const es = {
     exitFullscreen: "Salir de pantalla completa",
     delete: "Eliminar plano",
     deleteTitle: "¿Eliminar el plano «{{name}}»?",
-    deleteBody: "Se borran el plano y su imagen. Los sensores, su histórico y sus límites no cambian.",
+    deleteBody:
+      "Se borran el plano y su imagen. Los sensores, su histórico y sus límites no cambian.",
     leaveConfirm: "Hay cambios sin guardar en el plano. ¿Salir y descartarlos?",
     updated: "Modificado {{when}}",
     saved: "Plano guardado",

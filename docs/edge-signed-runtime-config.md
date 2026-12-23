@@ -153,7 +153,9 @@ La pantalla **Configuración → Equipos** de la web guarda los cambios en un bo
 - Un edge pasa a estar **administrado** con el primer cambio hecho desde el panel. En ese momento el central guarda como versión 1 (`baseline`) el catálogo tal como estaba justo antes de ese cambio. Puede incluir cambios por SQL que el edge todavía no cargó, así que no siempre es lo que el edge está usando.
 - Un edge sin versiones sigue como antes: recibe el catálogo en vivo.
 - Si un edge administrado se reinicia con cambios sin aplicar, arranca con la última versión publicada.
-- **Volver a una versión anterior** publica una versión nueva con el contenido de la elegida. El borrador no cambia, así que lo que se deshizo vuelve a figurar como «sin aplicar».
+- **Volver a una versión anterior** publica una versión nueva con el contenido de la elegida y deja el borrador igual a esa versión: no queda nada «sin aplicar» que deshaga la vuelta. Si había cambios sin aplicar, el panel los muestra y pide aceptar que se pierden. Lo creado después de esa versión no se borra: queda desactivado.
+- Cada versión guarda en `catalog_json` una copia del catálogo, con lo que el edge no recibe (nombres de equipos, códigos canónicos, unidades y lo desactivado). Una versión sin esa copia no restaura el borrador, y el panel lo avisa.
+- El historial muestra qué cambió en cada versión respecto de la anterior, y aparte lo que no va al edge.
 - Las automatizaciones no se editan en el panel, pero se conservan al publicar.
 
 ### Cambios por SQL

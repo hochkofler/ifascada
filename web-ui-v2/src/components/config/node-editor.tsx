@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertDialog,
@@ -126,6 +126,7 @@ export function NodeEditor<N extends CatalogNode>({
   metadataFields: ReactNode;
 }) {
   const { t } = useTranslation();
+  const advancedId = useId();
   const editor = useNodeEditor(options);
   const { base, json, busy } = editor;
   const conflicts = useConflictItems(editor.conflicts, options.spec);
@@ -139,34 +140,42 @@ export function NodeEditor<N extends CatalogNode>({
           {texts.notice}
           <ConflictList items={conflicts} onChoose={editor.resolve} />
           {columnFields}
-          {json ? (
-            <AdvancedJson
-              value={json.text}
-              onChange={editor.editJson}
-              invalid={json.invalid}
-              // Mientras se guarda o recarga, lo que se escribiera se perdería.
-              readOnly={busy || undecided}
-            />
-          ) : (
-            metadataFields
-          )}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="justify-self-start"
-            // Abierto a mitad de una recarga, el JSON saldría de los datos viejos.
-            disabled={busy || undecided}
-            onClick={json ? editor.closeJson : editor.openJson}
-          >
-            {t(
-              !json
-                ? "config.form.json.open"
-                : json.changed
-                  ? "config.form.json.discard"
-                  : "config.form.json.close"
+          {!json && metadataFields}
+          <section aria-labelledby={advancedId} className="grid gap-2 border-t pt-4">
+            <h3 id={advancedId} className="text-sm font-medium">
+              {t("config.form.json.section")}
+            </h3>
+            {json ? (
+              <AdvancedJson
+                value={json.text}
+                onChange={editor.editJson}
+                invalid={json.invalid}
+                // Mientras se guarda o recarga, lo que se escribiera se perdería.
+                readOnly={busy || undecided}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t(`config.form.json.about.${options.spec.entity}`)}
+              </p>
             )}
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="justify-self-start"
+              // Abierto a mitad de una recarga, el JSON saldría de los datos viejos.
+              disabled={busy || undecided}
+              onClick={json ? editor.closeJson : editor.openJson}
+            >
+              {t(
+                !json
+                  ? "config.form.json.open"
+                  : json.changed
+                    ? "config.form.json.discard"
+                    : "config.form.json.close"
+              )}
+            </Button>
+          </section>
           {base && !json && (
             <StatusActions
               node={base}

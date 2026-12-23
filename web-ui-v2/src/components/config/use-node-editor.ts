@@ -91,6 +91,19 @@ function visibleErrors(
   return errors;
 }
 
+/** Los metadatos con lo escrito en el formulario. */
+function writtenMetadata<N extends CatalogNode>(
+  spec: NodeSpec<N>,
+  base: N | undefined,
+  values: FormValues
+): JsonObject {
+  const metadata = base?.metadata_json ?? {};
+  // Contra un formulario en blanco, un alta muestra también los valores iniciales.
+  const blank = Object.fromEntries(Object.keys(values).map((name) => [name, ""]));
+  const before = base ? spec.values(base) : blank;
+  return applyMergePatch(metadata, spec.metadataPatch(metadata, before, values));
+}
+
 export type NodeEditorOptions<N extends CatalogNode> = {
   edge: string;
   spec: NodeSpec<N>;
@@ -244,7 +257,7 @@ export function useNodeEditor<N extends CatalogNode>({
   }
 
   function openJson() {
-    const text = formatJson(applyMergePatch(metadata, metadataPatch(form.getValues())));
+    const text = formatJson(writtenMetadata(spec, base, form.getValues()));
     setJson({ opened: text, text });
   }
 

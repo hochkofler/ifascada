@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS edge_config_versions (
     UNIQUE (edge_id, version)
 );
 
+-- Copia del catalogo al publicar: el payload no guarda nombres de equipos, canonicos ni lo
+-- desactivado, y volver a una version restaura tambien el borrador.
+ALTER TABLE edge_config_versions ADD COLUMN IF NOT EXISTS catalog_json JSONB;
+
 CREATE TABLE IF NOT EXISTS config_audit_events (
     id BIGSERIAL PRIMARY KEY,
     ts TIMESTAMPTZ NOT NULL DEFAULT now(),

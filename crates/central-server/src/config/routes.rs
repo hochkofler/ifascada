@@ -5,6 +5,7 @@ use super::catalog::{
     self, connect_writer, ConnectionPatch, DevicePatch, EdgePatch, NewConnection, NewDevice,
     NewEdge, NewTag, TagPatch, Written,
 };
+use super::history::{RollbackPreview, VersionChanges};
 use super::publish::{self, PublishRequest, Published, RollbackRequest, VersionSummary};
 use super::tree::{self, EdgeSummary, EdgeTree};
 use super::{ConfigError, ConfigReview, Operator};
@@ -28,6 +29,14 @@ pub fn router() -> Router<ApiState> {
         .route("/api/config/edges/:edge", get(get_tree).patch(update_edge))
         .route("/api/config/edges/:edge/review", get(get_review))
         .route("/api/config/edges/:edge/versions", get(list_versions))
+        .route(
+            "/api/config/edges/:edge/versions/:version/changes",
+            get(get_version_changes),
+        )
+        .route(
+            "/api/config/edges/:edge/versions/:version/rollback-preview",
+            get(get_rollback_preview),
+        )
         .route("/api/config/edges/:edge/publish", post(publish_draft))
         .route("/api/config/edges/:edge/rollback", post(rollback))
         .route("/api/config/edges/:edge/connections", post(create_connection))
@@ -112,6 +121,22 @@ async fn list_versions(
     Path(edge): Path<String>,
 ) -> Result<Json<Vec<VersionSummary>>, ConfigError> {
     Ok(Json(publish::list_versions(&state.client, &edge).await?))
+}
+
+async fn get_version_changes(
+    State(state): State<ApiState>,
+    Path((edge, version)): Path<(String, i32)>,
+) -> Result<Json<VersionChanges>, ConfigError> {
+    let mut client = connect_writer(&state).await?;
+    Ok(Json(tree::read_version_changes(&mut client, &edge, version).await?))
+}
+
+async fn get_rollback_preview(
+    State(state): State<ApiState>,
+    Path((edge, version)): Path<(String, i32)>,
+) -> Result<Json<RollbackPreview>, ConfigError> {
+    let mut client = connect_writer(&state).await?;
+    Ok(Json(tree::read_rollback_preview(&mut client, &edge, version).await?))
 }
 
 async fn publish_draft(

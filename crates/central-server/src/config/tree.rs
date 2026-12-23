@@ -1,6 +1,7 @@
 //! Lectura del catalogo: el arbol que muestra el panel y la revision del borrador.
 
 use super::catalog::find_edge;
+use super::history::{self, RollbackPreview, VersionChanges};
 use super::payload::{canonical_driver, tag_enabled};
 use super::review::{parse, review_draft, ConfigReview};
 use super::versions::{published_codes, PublishedCodes};
@@ -100,6 +101,26 @@ pub async fn read_review(c: &mut Client, edge_code: &str) -> Result<ConfigReview
     let tx = begin_read(c).await?;
     let edge = find_edge(&tx, edge_code, "").await?;
     review_draft(&tx, edge.id, edge_code).await
+}
+
+pub async fn read_version_changes(
+    c: &mut Client,
+    edge_code: &str,
+    version: i32,
+) -> Result<VersionChanges, ConfigError> {
+    let tx = begin_read(c).await?;
+    let edge = find_edge(&tx, edge_code, "").await?;
+    history::version_changes(&tx, edge.id, edge_code, version).await
+}
+
+pub async fn read_rollback_preview(
+    c: &mut Client,
+    edge_code: &str,
+    version: i32,
+) -> Result<RollbackPreview, ConfigError> {
+    let tx = begin_read(c).await?;
+    let edge = find_edge(&tx, edge_code, "").await?;
+    history::rollback_preview(&tx, edge.id, edge_code, version).await
 }
 
 /// Todos los edges, incluidos los que nunca reportaron.

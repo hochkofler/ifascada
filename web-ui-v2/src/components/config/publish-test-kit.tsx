@@ -3,7 +3,15 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/lib/i18n";
-import type { ConfigReview, ConfigVersion, EdgeSummary, EdgeTree } from "@/lib/config-schemas";
+import type { z } from "zod";
+import type {
+  ConfigReview,
+  ConfigVersion,
+  EdgeSummary,
+  EdgeTree,
+  rollbackPreviewSchema,
+  versionChangesSchema,
+} from "@/lib/config-schemas";
 import { useConfigSession } from "@/store/config-session";
 import { ConfigWorkspace } from "./config-page";
 
@@ -102,12 +110,23 @@ export const version = (n: number, over: Partial<ConfigVersion> = {}): ConfigVer
   ...over,
 });
 
+type Preview = z.infer<typeof rollbackPreviewSchema>;
+
+export const rename = (before: string, after: string): ConfigReview["changes"][number] => ({
+  entity: "tag",
+  code: "tag_temp",
+  kind: "changed",
+  fields: [{ path: "name", before, after }],
+});
+
 type Reply = { status?: number; body: unknown };
 
 export type Central = {
   edge: EdgeSummary;
   review: ConfigReview;
   versions: ConfigVersion[];
+  changes: z.infer<typeof versionChangesSchema>;
+  preview: Preview;
   writes: { path: string; body: unknown }[];
   /** Respuestas a las próximas escrituras; sin ninguna, el central acepta. */
   replies: (Reply | Promise<Reply>)[];
@@ -128,6 +147,26 @@ export function fakeCentral(): Central {
       version(2, { comment: "Cambio de IP" }),
       version(1, { kind: "baseline" }),
     ],
+    changes: {
+      previous_version: 2,
+      changes: [rename("Uno", "Dos")],
+      catalog_changes: [
+        {
+          entity: "device",
+          code: "TH-B01",
+          kind: "changed",
+          fields: [{ path: "name", before: "Sala", after: "Sala norte" }],
+        },
+      ],
+    },
+    preview: {
+      current_version: 3,
+      changes: [rename("Dos", "Uno")],
+      catalog_changes: [],
+      discarded: [],
+      restores_draft: true,
+      draft_hash: "d1",
+    },
     writes: [],
     replies: [],
     gets: [],
@@ -150,6 +189,8 @@ export function fakeCentral(): Central {
           await held;
           return json({ body: central.review });
         }
+        if (path.endsWith("/changes")) return json({ body: central.changes });
+        if (path.endsWith("/rollback-preview")) return json({ body: central.preview });
         if (path.endsWith("/versions")) return json({ body: central.versions });
         return json({ body: { ...tree, edge: central.edge } });
       }
