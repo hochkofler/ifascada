@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import type { EdgeCurrent } from "@/lib/api-client";
-import { ONLINE_STATUSES } from "@/lib/connectivity";
+import { edgeConnected } from "@/lib/connectivity";
 
 /**
  * Deriva el tono del conteo. Cero edges NO es una falla: es "todavia no se sabe" (la lista aun
@@ -15,11 +15,22 @@ function toneFor(online: number, total: number): StatusTone {
   return "warn";
 }
 
-export function EdgesOnlineBadge({ edges }: { edges: EdgeCurrent[] }): JSX.Element {
+/**
+ * Cuenta como en linea con la MISMA regla que el semaforo de cada fila (status y heartbeat de
+ * 45 s): antes miraba solo el status, y un edge apagado hace semanas que quedo con "online"
+ * congelado en la base se contaba como vivo mientras su fila se pintaba de caido.
+ *
+ * La pagina ya le pasa solo los edges activos (sin los retirados, ver lib/activity.ts).
+ */
+export function EdgesOnlineBadge({
+  edges,
+  nowMs = Date.now(),
+}: {
+  edges: EdgeCurrent[];
+  nowMs?: number;
+}): JSX.Element {
   const { t } = useTranslation();
-  const online = edges.filter((e) =>
-    ONLINE_STATUSES.has(String(e.status || "").toLowerCase())
-  ).length;
+  const online = edges.filter((e) => edgeConnected(e, nowMs)).length;
   return (
     <StatusBadge tone={toneFor(online, edges.length)} title={t("live.edgesOnline")}>
       {online}/{edges.length}

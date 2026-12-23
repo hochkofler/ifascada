@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { contextFromSearch } from "./context-url";
 
 type OperationalContextStore = {
   site: string;
@@ -13,12 +14,19 @@ type OperationalContextStore = {
   setEdge: (v: string) => void;
 };
 
+/**
+ * El estado inicial sale de la URL, y se lee ACA, de forma sincronica, antes del primer render.
+ * Si se hidratara despues con un efecto, la ContextBar veria cambiar el sitio y -- con razon --
+ * limpiaria la linea/area/celda/edge que acababan de llegar en el link.
+ */
+const fromUrl = typeof window === "undefined" ? {} : contextFromSearch(window.location.search);
+
 export const useOperationalContextStore = create<OperationalContextStore>((set) => ({
-  site: "plant-a",
-  line: "",
-  area: "",
-  cell: "",
-  edge: "",
+  site: fromUrl.site ?? "plant-a",
+  line: fromUrl.line ?? "",
+  area: fromUrl.area ?? "",
+  cell: fromUrl.cell ?? "",
+  edge: fromUrl.edge ?? "",
   setSite: (site) => set({ site }),
   setLine: (line) => set({ line }),
   setArea: (area) => set({ area }),

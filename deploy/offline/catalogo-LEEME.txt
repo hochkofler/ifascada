@@ -1,0 +1,14 @@
+CATALOGO DE ESTA INSTALACION
+============================
+
+Cada archivo .sql de esta carpeta se aplica a la base al instalar, en orden alfabetico.
+Definen los sitios, edges, conexiones, equipos y tags que va a leer el sistema.
+
+Como se generan (en una PC con el sistema funcionando, donde el catalogo ya esta probado):
+
+    .\scripts\export-edge-catalog.ps1 -EdgeCode <edge> -OutFile .\catalogo\20-<edge>.sql
+
+Son reaplicables: si el tag ya existe se actualiza, si no existe se crea. Nunca borran nada.
+Para cambiar un catalogo ya instalado: reemplazar el .sql y volver a correr instalar.ps1.
+
+Si la carpeta esta vacia, el sistema arranca sin equipos (solo la estructura de la base).

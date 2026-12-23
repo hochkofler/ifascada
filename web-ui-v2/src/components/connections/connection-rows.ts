@@ -1,4 +1,5 @@
-import type { ConnectionCurrent } from "@/lib/api-client";
+import type { ConnectionCurrent, EdgeCurrent } from "@/lib/api-client";
+import { edgeConnected } from "@/lib/connectivity";
 import type { Lamp } from "@/components/live/live-rows";
 
 /**
@@ -18,6 +19,12 @@ export interface ConnectionRow {
   message: string;
   lastChange: string;
   site: string;
+  /**
+   * El edge dueno de la conexion no esta reportando. El estado de la conexion es el ultimo que
+   * el edge mando antes de callarse, asi que no se puede creer: el renderer lo dice en vez de
+   * mostrar ese estado como vigente.
+   */
+  edgeDown: boolean;
 }
 
 /**
@@ -47,19 +54,34 @@ export function connectionRowId(row: ConnectionRow): string {
   return row.id;
 }
 
-export function buildConnectionRows(connections: readonly ConnectionCurrent[]): ConnectionRow[] {
+/**
+ * Arma las filas. Con `edges`, una conexion cuyo edge no reporta se marca caida aunque diga
+ * "connected": en la auditoria, conexiones de edges muertos desde agosto seguian en verde. Un
+ * edge que no esta en la lista no se da por caido -- no se inventa una falla que no se ve.
+ */
+export function buildConnectionRows(
+  connections: readonly ConnectionCurrent[],
+  edges: readonly EdgeCurrent[] = [],
+  nowMs: number = Date.now()
+): ConnectionRow[] {
+  const edgeByCode = new Map(edges.map((e) => [e.edge_code, e]));
   return connections
-    .map((c): ConnectionRow => ({
-      id: `conn:${c.edge_code}|${c.connection_id}`,
-      lamp: lampFromConnection(c),
-      connectionId: c.connection_id,
-      edge: c.edge_code,
-      state: c.state,
-      severity: c.severity,
-      message: c.message,
-      lastChange: c.last_change_at,
-      site: c.site_code,
-    }))
+    .map((c): ConnectionRow => {
+      const owner = edgeByCode.get(c.edge_code);
+      const edgeDown = owner !== undefined && !edgeConnected(owner, nowMs);
+      return {
+        id: `conn:${c.edge_code}|${c.connection_id}`,
+        lamp: edgeDown ? "bad" : lampFromConnection(c),
+        connectionId: c.connection_id,
+        edge: c.edge_code,
+        state: c.state,
+        severity: c.severity,
+        message: c.message,
+        lastChange: c.last_change_at,
+        site: c.site_code,
+        edgeDown,
+      };
+    })
     .sort((a, b) => {
       // Las que fallan primero: son las que motivan abrir esta pantalla.
       const rank = (l: Lamp) => (l === "bad" ? 0 : l === "warn" ? 1 : 2);

@@ -41,3 +41,9 @@ web-ui/out/
 web-ui/dist/
 web-ui/tsconfig.tsbuildinfo
 web-ui/build/
+
+# Runner de GitHub Actions instalado en esta PC: contiene credenciales
+/actions-runner/
+
+# Latido que escribe el edge en ejecucion
+/data/edge.heartbeat

@@ -8,10 +8,22 @@ import {
 } from "@/lib/api-client";
 import { subscribeSse } from "@/lib/sse";
 import { formatServerDateTime, formatServerTime } from "@/lib/datetime";
+import { qualityLabel } from "@/lib/status-labels";
 import { notify } from "@/components/notifications";
 import { useEdgeReset } from "@/components/live/use-edge-reset";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 export function EdgeDiagnosticsPanel({
   edgeCode,
@@ -113,9 +125,29 @@ export function EdgeDiagnosticsPanel({
           <SheetTitle>{edgeCode}</SheetTitle>
         </SheetHeader>
         <div className="flex flex-col gap-3 px-4">
-          <Button onClick={runReset} disabled={resetState === "sent"}>
-            {t("live.diagnostics.reset")}
-          </Button>
+          {/* Reiniciar corta la sesion MQTT del edge y lo que este haciendo en planta (una
+              impresion, una lectura de balanza): un clic accidental no puede bastar. */}
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" disabled={resetState === "sent"}>
+                {t("live.diagnostics.reset")}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {t("live.diagnostics.confirmTitle", { edge: edgeCode })}
+                </AlertDialogTitle>
+                <AlertDialogDescription>{t("live.diagnostics.confirmBody")}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("live.diagnostics.confirmCancel")}</AlertDialogCancel>
+                <AlertDialogAction onClick={runReset}>
+                  {t("live.diagnostics.confirmAction")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
           {resetState === "sent" && (
             <p className="text-sm text-muted-foreground">{t("live.diagnostics.sent")}</p>
           )}
@@ -141,7 +173,7 @@ export function EdgeDiagnosticsPanel({
               >
                 <span className="truncate">{tg.tag_code}</span>
                 <span>{String(tg.value)}</span>
-                <span className="text-muted-foreground">{tg.quality?.status ?? "-"}</span>
+                <span className="text-muted-foreground">{qualityLabel(t, tg.quality?.status)}</span>
                 <span className="text-muted-foreground">
                   {tg.ts ? formatServerTime(tg.ts) : "-"}
                 </span>

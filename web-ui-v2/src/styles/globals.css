@@ -34,6 +34,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
   --color-ifa-coral: var(--ifa-coral);
   --color-ifa-red-deep: var(--ifa-red-deep);
   --font-sora: "Sora", ui-sans-serif, system-ui, sans-serif;
@@ -70,8 +71,22 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
 
-  /* Brand IFA — rojo de marca oscuro (previo al chevron 2b, ≈ #d11f37) */
-  --primary: oklch(0.48 0.22 22);
+  /* Brand IFA — rojo de marca oscuro (previo al chevron 2b, ≈ #d11f37). SOLO para el logo:
+     en una pantalla de planta el rojo significa alarma (ISA-101), asi que no puede pintar
+     botones, foco ni el item activo del menu. */
+  --brand: oklch(0.48 0.22 22);
+
+  /* Primario de accion: azul acero neutro. Distinto de --info (mas saturado) y de los colores
+     de estado, para que un boton nunca se lea como un estado del proceso. */
+  --primary: oklch(0.42 0.07 255);
+  /* Series de graficos (History > Grafico). Tonos separados ~60 grados para que dos lineas
+     vecinas no se confundan; en oscuro suben de luminosidad para contrastar con el fondo. */
+  --chart-1: oklch(0.55 0.15 255);
+  --chart-2: oklch(0.66 0.17 50);
+  --chart-3: oklch(0.58 0.12 175);
+  --chart-4: oklch(0.56 0.2 340);
+  --chart-5: oklch(0.6 0.15 130);
+  --chart-6: oklch(0.5 0.16 295);
   --primary-foreground: oklch(0.985 0 0);
 
   /* Chevron layers — fixed across light/dark per brand kit spec, no .dark override */
@@ -86,8 +101,8 @@
   --muted: oklch(0.96 0 0);
   --muted-foreground: oklch(0.46 0 0);
 
-  /* Accent — tinte cálido sutil para hovers y selecciones */
-  --accent: oklch(0.955 0.012 22);
+  /* Accent — tinte frío sutil para hovers y selecciones (el cálido arrastraba el rojo de marca) */
+  --accent: oklch(0.955 0.01 255);
   --accent-foreground: oklch(0.145 0 0);
 
   /* Destructive — rojo más vivo, distinto del primario */
@@ -102,20 +117,20 @@
   --border: oklch(0.875 0 0);
   --input: oklch(0.875 0 0);
 
-  /* Ring — rojo marca: "estás trabajando aquí" */
-  --ring: oklch(0.48 0.22 22);
+  /* Ring — mismo azul que el primario: "estás trabajando aquí" sin parecer alarma */
+  --ring: oklch(0.42 0.07 255);
 
   --radius: 0.625rem;
 
   /* Sidebar */
-  --sidebar: oklch(0.985 0.004 22);
-  --sidebar-foreground: oklch(0.20 0 0);
-  --sidebar-primary: oklch(0.48 0.22 22);
+  --sidebar: oklch(0.985 0.003 255);
+  --sidebar-foreground: oklch(0.2 0 0);
+  --sidebar-primary: oklch(0.42 0.07 255);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.945 0.018 22);
+  --sidebar-accent: oklch(0.945 0.012 255);
   --sidebar-accent-foreground: oklch(0.13 0 0);
-  --sidebar-border: oklch(0.89 0.005 22);
-  --sidebar-ring: oklch(0.48 0.22 22);
+  --sidebar-border: oklch(0.89 0.004 255);
+  --sidebar-ring: oklch(0.42 0.07 255);
 }
 
 .dark {
@@ -126,17 +141,26 @@
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
 
-  /* Rojo primario on-dark (previo al chevron 2b) — más claro que en light para contraste */
-  --primary: oklch(0.58 0.22 22);
-  --primary-foreground: oklch(0.985 0 0);
+  /* Marca on-dark (previo al chevron 2b) — más clara que en light para contraste */
+  --brand: oklch(0.58 0.22 22);
+
+  /* Primario de acción on-dark: azul acero más claro, texto oscuro para contraste */
+  --primary: oklch(0.72 0.08 255);
+  --chart-1: oklch(0.72 0.14 255);
+  --chart-2: oklch(0.78 0.15 55);
+  --chart-3: oklch(0.76 0.11 175);
+  --chart-4: oklch(0.74 0.17 340);
+  --chart-5: oklch(0.78 0.15 130);
+  --chart-6: oklch(0.72 0.14 295);
+  --primary-foreground: oklch(0.17 0 0);
 
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.72 0 0);
 
-  /* Accent oscuro con tinte cálido */
-  --accent: oklch(0.30 0.022 22);
+  /* Accent oscuro con tinte frío */
+  --accent: oklch(0.3 0.02 255);
   --accent-foreground: oklch(0.985 0 0);
 
   --destructive: oklch(0.704 0.191 22.216);
@@ -148,17 +172,17 @@
 
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 18%);
-  --ring: oklch(0.58 0.22 22);
+  --ring: oklch(0.72 0.08 255);
 
-  /* Sidebar oscuro con tinte rojo muy sutil */
-  --sidebar: oklch(0.17 0.008 22);
-  --sidebar-foreground: oklch(0.90 0 0);
-  --sidebar-primary: oklch(0.58 0.22 22);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.27 0.025 22);
+  /* Sidebar oscuro con tinte frío muy sutil */
+  --sidebar: oklch(0.17 0.006 255);
+  --sidebar-foreground: oklch(0.9 0 0);
+  --sidebar-primary: oklch(0.72 0.08 255);
+  --sidebar-primary-foreground: oklch(0.17 0 0);
+  --sidebar-accent: oklch(0.27 0.02 255);
   --sidebar-accent-foreground: oklch(0.93 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.58 0.22 22);
+  --sidebar-ring: oklch(0.72 0.08 255);
 }
 
 @layer base {

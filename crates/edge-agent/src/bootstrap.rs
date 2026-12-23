@@ -483,7 +483,7 @@ fn to_hex(bytes: &[u8]) -> String {
 
 fn ensure_protocol_tag_map(driver_type: &DriverType, transport: &mut Value, tags: &[BootstrapTag]) {
     let driver = driver_type.as_str().to_ascii_lowercase();
-    if driver != "modbusrtu" && driver != "modbustcp" && driver != "serialascii" {
+    if driver != "modbusrtu" && driver != "modbustcp" && driver != "serialascii" && driver != "s7" {
         return;
     }
 

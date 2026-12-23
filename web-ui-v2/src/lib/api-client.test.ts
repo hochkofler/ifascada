@@ -7,6 +7,7 @@ import {
   fetchLines,
   fetchAreas,
   fetchCells,
+  fetchTagHistory,
 } from "./api-client";
 
 describe("getAuthHeader", () => {
@@ -133,5 +134,33 @@ describe("fetchLines / fetchAreas / fetchCells", () => {
     const [url] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toContain("/api/context/cells?");
     expect(url).toContain("area=area-pack");
+  });
+});
+
+describe("fetchTagHistory", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("[]", { status: 200 }))
+    );
+  });
+
+  it("manda from y to en la query cuando se le pasa un rango", async () => {
+    await fetchTagHistory("tag_peso", 5000, 0, {
+      from: "2026-09-01T00:00:00.000Z",
+      to: "2026-09-16T23:59:59.999Z",
+    });
+    const [path] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
+    const qs = new URLSearchParams(path.split("?")[1]);
+    expect(qs.get("from")).toBe("2026-09-01T00:00:00.000Z");
+    expect(qs.get("to")).toBe("2026-09-16T23:59:59.999Z");
+  });
+
+  it("no manda from ni to cuando no hay rango", async () => {
+    await fetchTagHistory("tag_peso", 200, 0);
+    const [path] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
+    const qs = new URLSearchParams(path.split("?")[1]);
+    expect(qs.has("from")).toBe(false);
+    expect(qs.has("to")).toBe(false);
   });
 });

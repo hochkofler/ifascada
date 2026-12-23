@@ -1,5 +1,10 @@
 # central-server/Dockerfile
-FROM rust:1-bookworm AS builder
+#
+# Rust fijo, no `rust:1-bookworm`: ese tag sigue a la ultima version, y en diciembre de 2026 una
+# version nueva dejo de compilar redis 0.25.4 (error E0277 en Cmd::query). Mismo toolchain que
+# las maquinas de desarrollo y el runner; subirlo a proposito, junto con `cargo update` de redis.
+ARG RUST_VERSION=1.90
+FROM rust:${RUST_VERSION}-bookworm AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates

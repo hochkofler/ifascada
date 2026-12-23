@@ -58,7 +58,7 @@ export function IfaScadaLogo({ className }: { className?: string }): JSX.Element
       <IfaScadaMark className="group-data-[collapsible=icon]:hidden" />
       <IfaScadaMark variant="single" className="hidden h-5 group-data-[collapsible=icon]:block" />
       <span className="font-sora text-lg font-semibold leading-none tracking-[-0.03em] text-foreground group-data-[collapsible=icon]:hidden">
-        Ifa<span className="font-bold text-primary">Scada</span>
+        Ifa<span className="font-bold text-brand">Scada</span>
       </span>
     </span>
   );

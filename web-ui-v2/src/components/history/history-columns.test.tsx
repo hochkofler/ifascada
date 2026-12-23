@@ -42,9 +42,18 @@ describe("getHistoryColumns", () => {
     expect(valueCol?.cell?.("garbage", {} as never)).toBe("-");
   });
 
-  it("formats the timestamp as a locale string", () => {
+  // Antes usaba toLocaleString(): la zona y el formato (12 h, "p.m.") del navegador, distinto
+  // del resto de la app. Ahora la misma hora de pared en cualquier maquina: La Paz, 24 h.
+  it("formats the timestamp in the server timezone, 24 h, like the rest of the app", () => {
     const tsCol = historyColumns.find((c) => c.accessorKey === "ts");
-    expect(typeof tsCol?.cell?.("2026-08-25T18:07:30.000Z", {} as never)).toBe("string");
+    const text = String(tsCol?.cell?.("2026-08-25T18:07:30.000Z", {} as never));
+    expect(text).toContain("14:07:30");
+    expect(text).not.toMatch(/p\.\s?m\.|PM/i);
+  });
+
+  it("translates the quality literal", () => {
+    const col = historyColumns.find((c) => c.accessorKey === "quality_status");
+    expect(col?.cell?.("Good", {} as never)).toBe("Buena");
   });
 });
 
