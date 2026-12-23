@@ -27,6 +27,12 @@ Que hace:
 3. `full`:
    - `sim20` + `0013` + `0014` + `0017`
 
+### Edges configurados desde el panel
+
+Un edge con versiones en `edge_config_versions` no se toca al cargar seeds ni `.sql` de `/catalogo`
+(se informa `OMITIDO: el edge ...`). Para pisarlo igual, `SEED_OVERWRITE_MANAGED=1` (por defecto `0`).
+Comprobacion: `.\scripts\e2e-seed-managed-edges.ps1`.
+
 ## 3) Comandos directos Compose (sin script)
 
 Infra:

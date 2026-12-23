@@ -19,7 +19,10 @@ type OperationalContextStore = {
  * Si se hidratara despues con un efecto, la ContextBar veria cambiar el sitio y -- con razon --
  * limpiaria la linea/area/celda/edge que acababan de llegar en el link.
  */
-const fromUrl = typeof window === "undefined" ? {} : contextFromSearch(window.location.search);
+const fromUrl =
+  typeof window === "undefined"
+    ? {}
+    : contextFromSearch(window.location.search, window.location.pathname);
 
 export const useOperationalContextStore = create<OperationalContextStore>((set) => ({
   site: fromUrl.site ?? "plant-a",

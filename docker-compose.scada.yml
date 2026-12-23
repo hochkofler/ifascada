@@ -72,6 +72,8 @@ services:
     environment:
       PG_DSN: ${CENTRAL_PG_DSN_INTERNAL:-host=timescaledb port=5432 user=postgres dbname=rustscada sslmode=disable}
       SEED_PROFILE: ${SEED_PROFILE:-minimal}
+      # "1" = la carga pisa tambien los edges configurados desde el panel.
+      SEED_OVERWRITE_MANAGED: ${SEED_OVERWRITE_MANAGED:-0}
     volumes:
       - ./crates/central-server/migrations:/migrations:ro
       - ./docker/db-seed.sh:/scripts/db-seed.sh:ro

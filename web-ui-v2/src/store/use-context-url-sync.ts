@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useOperationalContextStore } from "./context-store";
-import { CONTEXT_KEYS, mergeContextIntoSearch } from "./context-url";
+import { inSync, mergeContextIntoSearch } from "./context-url";
 
 /**
  * Mantiene la URL al dia con el contexto del store. Se monta una sola vez, en el layout.
@@ -18,12 +18,11 @@ export function useContextUrlSync(): void {
 
   useEffect(() => {
     const ctx = { site, line, area, cell, edge };
-    const inSync = CONTEXT_KEYS.every((key) => String(search[key] ?? "") === ctx[key]);
-    if (inSync) return;
+    if (inSync(search, ctx, pathname)) return;
     void navigate({
       to: ".",
       replace: true,
-      search: (prev: Record<string, unknown>) => mergeContextIntoSearch(prev, ctx),
+      search: (prev: Record<string, unknown>) => mergeContextIntoSearch(prev, ctx, pathname),
     });
   }, [navigate, pathname, search, site, line, area, cell, edge]);
 }

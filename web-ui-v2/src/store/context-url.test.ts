@@ -34,3 +34,19 @@ describe("mergeContextIntoSearch", () => {
     });
   });
 });
+
+describe("la página de configuración usa ?edge= para sí misma", () => {
+  const ctx = { site: "plant-a", line: "", area: "", cell: "", edge: "" };
+
+  it("el contexto no borra ni pisa el edge elegido en /config", () => {
+    expect(mergeContextIntoSearch({ edge: "th-mp01" }, ctx, "/config")).toEqual({
+      edge: "th-mp01",
+      site: "plant-a",
+    });
+  });
+  it("ese edge no se toma como filtro de contexto al abrir el link", () => {
+    expect(contextFromSearch("?edge=th-mp01&site=plant-a", "/config")).toEqual({
+      site: "plant-a",
+    });
+  });
+});
