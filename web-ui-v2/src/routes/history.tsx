@@ -11,7 +11,6 @@ import {
   toHistoryRows,
   type HistoryRow,
 } from "@/components/history/history-columns";
-import { PrintSelectedButton } from "@/components/history/print-selected-button";
 import { useHistorySelection } from "@/components/history/use-history-selection";
 import { DataTable } from "@/components/data-table/DataTable";
 import {
@@ -21,12 +20,25 @@ import {
   type ServerHandlers,
 } from "@/components/data-table/types";
 import { ContextBar } from "@/components/context-bar";
-import { Input } from "@/components/ui/input";
+import { HistoryFilters } from "@/components/history/history-filters";
+import { groupHistoryTags } from "@/components/history/history-options";
+import { HistoryViews } from "@/components/history/history-views";
+import { useCompareTags } from "@/components/history/use-compare-tags";
 
 // Upper bound on how much history is pulled per tag selection -- matches web-ui's History page
-// (see web-ui/app/history/page.tsx). The API has no date-range parameter, so this is effectively
-// "how far back an interactive session can reach" for a single tag.
+// (see web-ui/app/history/page.tsx). Acota lo que la tabla trae para mirar en pantalla; la
+// exportacion no pasa por aca, recorre el rango completo por su cuenta (ver export-history.ts).
 const HISTORY_FETCH_LIMIT = 2000;
+
+/** `datetime-local` entrega hora local sin zona (`2026-09-01T08:30`); central espera ISO con
+ *  zona, asi que la conversion la hace el navegador con la zona de la maquina del operador. */
+function toIso(localValue: string): string | undefined {
+  return localValue ? new Date(localValue).toISOString() : undefined;
+}
+
+const noop = () => {
+  /* ver serverHandlers */
+};
 
 export const Route = createFileRoute("/history")({
   component: HistoryPage,
@@ -37,7 +49,11 @@ function HistoryPage() {
   const { t } = useTranslation();
   const { site, line, area, cell, edge } = useOperationalContextStore();
   const [selectedTag, setSelectedTag] = useState("");
-  const [minValue, setMinValue] = useState(0);
+  // Vacio = sin filtro. Antes arrancaba en 0 con un ">" estricto: escondia todos los ceros
+  // (alarmas apagadas, una balanza vacia) y hubiera escondido una temperatura bajo cero.
+  const [minValue, setMinValue] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
 
@@ -52,12 +68,18 @@ function HistoryPage() {
     queryKey: ["history-tags", filter],
     queryFn: () => fetchTagsCurrent(500, filter),
   });
-  const tagCodes = useMemo(() => (tags.data ?? []).map((tg) => tg.tag_code), [tags.data]);
+  const tagGroups = useMemo(() => groupHistoryTags(tags.data ?? []), [tags.data]);
+  // Mismo orden que el selector: lo que se autoselecciona es una medicion con datos recientes.
+  const tagCodes = useMemo(() => tagGroups.flatMap((g) => g.codes), [tagGroups]);
   useAutoSelectFirst(tagCodes, selectedTag, setSelectedTag);
+  const compare = useCompareTags(selectedTag, tagCodes, tags.data);
+  const { valueLabels } = compare;
+
+  const range = useMemo(() => ({ from: toIso(from), to: toIso(to) }), [from, to]);
 
   const history = useQuery({
-    queryKey: ["history-events", selectedTag, HISTORY_FETCH_LIMIT],
-    queryFn: () => fetchTagHistory(selectedTag, HISTORY_FETCH_LIMIT, 0),
+    queryKey: ["history-events", selectedTag, HISTORY_FETCH_LIMIT, range.from, range.to],
+    queryFn: () => fetchTagHistory(selectedTag, HISTORY_FETCH_LIMIT, 0, range),
     enabled: Boolean(selectedTag),
   });
 
@@ -68,14 +90,14 @@ function HistoryPage() {
   // this can happen at any time). Only a different tag selection (a different underlying fetch)
   // meaningfully changes existing rowKeys, since it's for wholly different rows.
   const allRows = useMemo(() => toHistoryRows(history.data ?? []), [history.data]);
-  const filteredRows = useMemo(
-    () =>
-      allRows.filter((r) => {
-        const n = numericValue(r.value);
-        return n !== null && n > minValue;
-      }),
-    [allRows, minValue]
-  );
+  const filteredRows = useMemo(() => {
+    const threshold = Number.parseFloat(minValue);
+    if (Number.isNaN(threshold)) return allRows;
+    return allRows.filter((r) => {
+      const n = numericValue(r.value);
+      return n !== null && n > threshold;
+    });
+  }, [allRows, minValue]);
 
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const clampedPage = Math.min(page, pageCount - 1);
@@ -90,7 +112,7 @@ function HistoryPage() {
   );
   useEffect(() => {
     setPage(0);
-  }, [selectedTag, minValue, pageSize]);
+  }, [selectedTag, minValue, pageSize, range.from, range.to]);
 
   // Prepended to historyColumns. Deliberately NOT the vendored DataTable's native
   // `selectable`/`onSelectionChange` checkbox column -- see selection.ts for why (its
@@ -119,10 +141,10 @@ function HistoryPage() {
           />
         ),
       },
-      ...getHistoryColumns(t),
+      ...getHistoryColumns(t, valueLabels),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected, lastClickedKey, filteredRows, t]
+    [selected, lastClickedKey, filteredRows, t, valueLabels]
   );
 
   const serverState: ServerState = {
@@ -137,15 +159,11 @@ function HistoryPage() {
     onPageSizeChange: (size) => {
       setPageSize(size);
     },
-    onSortingChange: () => {
-      /* no sortable columns on this page */
-    },
-    onFiltersChange: () => {
-      /* per-column filtering is disabled (defaultFilterable=false) -- only Value>x applies */
-    },
-    onGlobalFilterChange: () => {
-      /* global search is disabled (showSearch=false) -- not wired to manual filtering */
-    },
+    // Sin columnas ordenables, sin filtro por columna (defaultFilterable=false; solo aplica
+    // "Valor >") y sin busqueda global (showSearch=false): nada que cablear.
+    onSortingChange: noop,
+    onFiltersChange: noop,
+    onGlobalFilterChange: noop,
   };
 
   const selectedRows = useMemo(() => Array.from(selected.values()), [selected]);
@@ -158,49 +176,49 @@ function HistoryPage() {
     <div className="p-4 space-y-4">
       <ContextBar />
       <h1 className="text-lg font-semibold">{t("history.title")}</h1>
-      <div className="flex flex-wrap items-end gap-4">
-        <label className="flex flex-col gap-1 text-sm">
-          <span>{t("history.tag")}</span>
-          <select
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-            value={selectedTag}
-            onChange={(e) => {
-              setSelectedTag(e.target.value);
-            }}
-          >
-            {(tags.data ?? []).map((tg) => (
-              <option key={tg.tag_code} value={tg.tag_code}>
-                {tg.tag_code} ({tg.device_code})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span>{t("history.valueFilter")}</span>
-          <Input
-            type="number"
-            className="w-28"
-            value={minValue}
-            onChange={(e) => {
-              setMinValue(Number.parseFloat(e.target.value) || 0);
-            }}
+      <HistoryFilters
+        tagGroups={tagGroups}
+        selectedTag={selectedTag}
+        onSelectTag={setSelectedTag}
+        from={from}
+        onFromChange={setFrom}
+        to={to}
+        onToChange={setTo}
+        minValue={minValue}
+        onMinValueChange={setMinValue}
+        range={range}
+        selectedRows={selectedRows}
+        selectedTagObj={selectedTagObj}
+        site={site}
+        compareTags={compare.compareTags}
+        onAddCompareTag={compare.addCompareTag}
+        onRemoveCompareTag={compare.removeCompareTag}
+        compareColumns={compare.compareColumns}
+        valueLabels={valueLabels}
+      />
+      <HistoryViews
+        selectedTag={selectedTag}
+        valueLabels={valueLabels}
+        singleRows={filteredRows}
+        singleLoading={history.isLoading && Boolean(selectedTag)}
+        singleError={history.isError}
+        comparing={compare.comparing}
+        compareColumns={compare.compareColumns}
+        range={range}
+        fetchLimit={HISTORY_FETCH_LIMIT}
+        singleTable={
+          <DataTable
+            data={currentPageRows}
+            columns={columns}
+            totalRows={filteredRows.length}
+            loading={history.isLoading && Boolean(selectedTag)}
+            error={history.isError}
+            serverState={serverState}
+            serverHandlers={serverHandlers}
+            showSearch={false}
+            defaultFilterable={false}
           />
-        </label>
-        <span className="text-sm text-muted-foreground">
-          {t("history.selectedCount")}: {selectedRows.length}
-        </span>
-        <PrintSelectedButton selectedRows={selectedRows} tag={selectedTagObj} fallbackSite={site} />
-      </div>
-      <DataTable
-        data={currentPageRows}
-        columns={columns}
-        totalRows={filteredRows.length}
-        loading={history.isLoading && Boolean(selectedTag)}
-        error={history.isError}
-        serverState={serverState}
-        serverHandlers={serverHandlers}
-        showSearch={false}
-        defaultFilterable={false}
+        }
       />
     </div>
   );

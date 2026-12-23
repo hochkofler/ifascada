@@ -2,6 +2,9 @@ import type { TFunction } from "i18next";
 import { ColumnDisplayType, type ColumnDefinition } from "@/components/data-table/types";
 import type { TagHistory } from "@/lib/api-client";
 import { parseValueWithUnit } from "@/lib/value-formatting";
+import { formatServerDateTime } from "@/lib/datetime";
+import { qualityLabel } from "@/lib/status-labels";
+import { describeValue, type ValueLabels } from "@/lib/value-labels";
 
 /**
  * A `TagHistory` row plus the fields the History page derives client-side:
@@ -65,13 +68,17 @@ export function toHistoryRows(rows: TagHistory[]): HistoryRow[] {
  * `useTranslation()` can't be called from module scope (it's not a component/hook context) --
  * call this from within the route component, which does have `t`.
  */
-export function getHistoryColumns(t: TFunction): ColumnDefinition<HistoryRow>[] {
+export function getHistoryColumns(
+  t: TFunction,
+  valueLabels: ValueLabels | null = null
+): ColumnDefinition<HistoryRow>[] {
   return [
     {
       accessorKey: "ts",
       header: t("history.timestamp"),
       type: ColumnDisplayType.String,
-      cell: (value) => new Date(String(value)).toLocaleString(),
+      // La misma hora de pared que el resto de la app (lib/datetime.ts), no la del navegador.
+      cell: (value) => formatServerDateTime(String(value)),
     },
     {
       accessorKey: "value",
@@ -79,7 +86,16 @@ export function getHistoryColumns(t: TFunction): ColumnDefinition<HistoryRow>[] 
       type: ColumnDisplayType.Number,
       cell: (value) => {
         const parsed = parseValueWithUnit(value);
-        return parsed ? String(parsed.number) : "-";
+        if (!parsed) return "-";
+        // Un tag cuyo numero es un codigo (estado, alarmas) muestra tambien lo que significa.
+        const meaning = describeValue(value, valueLabels);
+        return meaning ? (
+          <span>
+            {String(parsed.number)} <span className="text-muted-foreground">· {meaning}</span>
+          </span>
+        ) : (
+          String(parsed.number)
+        );
       },
     },
     {
@@ -91,6 +107,7 @@ export function getHistoryColumns(t: TFunction): ColumnDefinition<HistoryRow>[] 
       accessorKey: "quality_status",
       header: t("history.quality"),
       type: ColumnDisplayType.String,
+      cell: (value) => qualityLabel(t, value == null ? null : String(value)),
     },
   ];
 }

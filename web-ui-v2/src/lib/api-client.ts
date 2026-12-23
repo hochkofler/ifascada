@@ -99,9 +99,14 @@ export function fetchEdgesCurrent(limit = 200, filter?: LiveFilter) {
   return getParsed(`/api/edges/current?${qs}`, z.array(edgeCurrentSchema));
 }
 
-export function fetchTagHistory(tagCode: string, limit = 200, offset = 0) {
+/** Rango temporal opcional, en ISO-8601. El handler de central (`get_tag_history`) ya acepta
+ *  `from`/`to`; hasta ahora este cliente simplemente no los mandaba. */
+export type TagHistoryRange = { from?: string; to?: string };
+
+export function fetchTagHistory(tagCode: string, limit = 200, offset = 0, range?: TagHistoryRange) {
+  const qs = toQuery({ limit, offset, from: range?.from, to: range?.to });
   return getParsed(
-    `/api/tags/${encodeURIComponent(tagCode)}/history?limit=${limit}&offset=${offset}`,
+    `/api/tags/${encodeURIComponent(tagCode)}/history?${qs}`,
     z.array(tagHistorySchema)
   );
 }
