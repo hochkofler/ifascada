@@ -27,6 +27,7 @@ async fn run_migrations(client: &Client) {
         "migrations/0011_device_domain_state.sql",
         "migrations/0012_edges_metadata_json.sql",
         "migrations/0016_telemetry_received_at.sql",
+        "migrations/0024_config_publishing.sql",
     ] {
         let sql = std::fs::read_to_string(base.join(file)).expect("read migration file");
         client.batch_execute(&sql).await.expect("apply migration");
@@ -156,6 +157,7 @@ async fn edge_config_endpoints_enforce_token_and_hash_contract() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;

@@ -38,6 +38,9 @@ CENTRAL_REDIS_ENABLED=true
 CENTRAL_REDIS_URL=redis://192.168.103.70:56379/
 CENTRAL_REDIS_EVENT_CHANNEL=scada:rt:events
 CENTRAL_REDIS_KEY_TTL_SECS=300
+
+# Clave para editar la configuracion desde el panel (solo ASCII). Vacia = edicion deshabilitada.
+CENTRAL_CONFIG_EDIT_KEY=
 ```
 
 ### 3.2 `./.env.edge-com7`

@@ -1567,18 +1567,23 @@ async fn ensure_connection_row(
     edge_id: i64,
     connection_code: &str,
 ) -> Result<i64> {
-    let row = client
-        .query_one(
+    // La fila existente no se toca: su `xmin` es la revision con que el modulo de configuracion
+    // detecta ediciones simultaneas, y cada cambio de estado la haria vencer.
+    let select = "SELECT id FROM connections WHERE edge_id = $1 AND connection_code = $2";
+    if let Some(row) = client.query_opt(select, &[&edge_id, &connection_code]).await? {
+        return Ok(row.get(0));
+    }
+    client
+        .execute(
             "INSERT INTO connections
              (edge_id, connection_code, name, driver_type, metadata_json, updated_at)
              VALUES ($1, $2, $2, 'Unknown', '{}'::jsonb, NOW())
-             ON CONFLICT (edge_id, connection_code) DO UPDATE
-             SET updated_at = NOW()
-             RETURNING id",
+             ON CONFLICT (edge_id, connection_code) DO NOTHING",
             &[&edge_id, &connection_code],
         )
         .await?;
-    Ok(row.get::<_, i64>(0))
+    let row = client.query_one(select, &[&edge_id, &connection_code]).await?;
+    Ok(row.get(0))
 }
 
 async fn resolve_device_id(client: &Client, edge_id: i64, device_code: &str) -> Result<Option<i64>> {

@@ -1,5 +1,6 @@
 use anyhow::Result;
 use central_server::api::{ApiState, EdgeConfigSettings, connect_read_client, run_api_server};
+use central_server::config::ConfigEditSettings;
 use central_server::ingestion::IngestionService;
 use central_server::mqtt_consumer::{MqttConsumerConfig, run_mqtt_consumer};
 use central_server::persistence::cached::CachedCentralPersistence;
@@ -151,6 +152,13 @@ async fn main() -> Result<()> {
                 .filter(|v| *v > 0)
                 .unwrap_or(25),
         ),
+        config: ConfigEditSettings {
+            dsn: Some(dsn.clone()),
+            edit_key: std::env::var("CENTRAL_CONFIG_EDIT_KEY")
+                .ok()
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty()),
+        },
     };
 
     let ops_retention_days = std::env::var("CENTRAL_OPS_EVENTS_RETENTION_DAYS")

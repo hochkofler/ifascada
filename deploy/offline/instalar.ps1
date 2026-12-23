@@ -178,7 +178,7 @@ Copy-Item -Force (Join-Path $pkg "version.json") (Join-Path $InstallRoot "versio
 
 $envPath = Join-Path $InstallRoot ".env"
 $orden = @("TIMESCALE_IMAGE", "REDIS_IMAGE", "MOSQUITTO_IMAGE", "SEED_IMAGE", "CENTRAL_IMAGE", "WEB_UI_IMAGE",
-           "POSTGRES_PASSWORD", "EDGE_ENROLL_TOKEN", "EDGE_CONFIG_SECRET",
+           "POSTGRES_PASSWORD", "EDGE_ENROLL_TOKEN", "EDGE_CONFIG_SECRET", "CENTRAL_CONFIG_EDIT_KEY",
            "WEB_UI_PORT", "CENTRAL_API_PORT", "MQTT_PORT", "PG_PORT", "SEED_PROFILE")
 if (Test-Path $envPath) {
     Write-Host "  .env existente: se conservan claves y puertos"

@@ -1,23 +1,11 @@
+mod common;
+
 use central_server::messages::ConnectionStateMessage;
 use central_server::persistence::postgres::PostgresCentralPersistence;
 use central_server::persistence::CentralPersistence;
-use tokio_postgres::config::Host;
 use tokio_postgres::{Client, NoTls};
 
-/// Este test aplica migraciones e inserta filas: solo corre contra la base
-/// desechable local (puerto 45433), nunca contra la que apunte el entorno.
-fn is_disposable_test_dsn(dsn: &str) -> bool {
-    let Ok(config) = dsn.parse::<tokio_postgres::Config>() else {
-        return false;
-    };
-    let local_hosts = !config.get_hosts().is_empty()
-        && config
-            .get_hosts()
-            .iter()
-            .all(|h| matches!(h, Host::Tcp(name) if name == "127.0.0.1" || name == "localhost"));
-    // hostaddr tiene prioridad sobre host al conectar, por eso no se admite.
-    local_hosts && config.get_hostaddrs().is_empty() && config.get_ports() == [45433]
-}
+use common::{is_disposable_test_dsn, test_dsn};
 
 #[test]
 fn reason_test_only_accepts_the_disposable_database() {
@@ -73,12 +61,8 @@ async fn run_migrations(client: &Client) {
 
 #[tokio::test]
 async fn connection_failure_reason_is_kept_until_connected() {
-    let dsn = match std::env::var("CENTRAL_PG_DSN") {
-        Ok(v) if is_disposable_test_dsn(&v) => v,
-        _ => {
-            eprintln!("SKIPPED: CENTRAL_PG_DSN is not the disposable database on port 45433");
-            return;
-        }
+    let Some(dsn) = test_dsn() else {
+        return;
     };
     let client = connect_pg(&dsn).await;
     run_migrations(&client).await;

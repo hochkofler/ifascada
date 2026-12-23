@@ -71,7 +71,8 @@ try {
         "crates/central-server/migrations/0011_device_domain_state.sql",
         "crates/central-server/migrations/0012_edges_metadata_json.sql",
         "crates/central-server/migrations/0016_telemetry_received_at.sql",
-        "crates/central-server/migrations/0013_scale_manual_config_in_catalog.sql"
+        "crates/central-server/migrations/0013_scale_manual_config_in_catalog.sql",
+        "crates/central-server/migrations/0024_config_publishing.sql"
     )
     foreach ($m in $migs) {
         psql "$PgDsn" -v ON_ERROR_STOP=1 -f "$m" | Out-Null
