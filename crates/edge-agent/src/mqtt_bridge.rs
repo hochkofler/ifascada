@@ -75,6 +75,8 @@ pub struct MqttBridgeConfig {
     pub on_demand_probe_connection_id: Option<String>,
     pub on_demand_probe_device_id: Option<String>,
     pub automations: Vec<AutomationSpec>,
+    /// Drivers this build registers; reported in every heartbeat.
+    pub supported_drivers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,6 +272,10 @@ pub struct EdgeHealthMqttMessage {
     pub config_sync_state: String,
     pub config_target_hash: Option<String>,
     pub config_last_check_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported_drivers: Option<Vec<String>>,
     pub timestamp: chrono::DateTime<chrono::Utc>,
 }
 
@@ -297,6 +303,8 @@ pub struct ConnectionStateMqttMessage {
     pub source: String,
     pub connection_id: String,
     pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     pub timestamp: chrono::DateTime<chrono::Utc>,
 }
 
@@ -731,11 +739,13 @@ pub fn to_connection_state_message(event: &RuntimeEvent) -> Option<ConnectionSta
         RuntimeEvent::ConnectionStateChanged {
             connection_id,
             state,
+            reason,
         } => Some(ConnectionStateMqttMessage {
             schema_version: MQTT_SCHEMA_VERSION_V1,
             source: "edge-agent".to_string(),
             connection_id: connection_id.to_string(),
             state: format!("{:?}", state),
+            reason: reason.clone(),
             timestamp: chrono::Utc::now(),
         }),
         _ => None,
@@ -899,6 +909,7 @@ fn build_health_message(
     depth_warn: usize,
     oldest_secs_warn: u64,
     cfg_sync: &ConfigSyncState,
+    supported_drivers: &[String],
 ) -> EdgeHealthMqttMessage {
     EdgeHealthMqttMessage {
         schema_version: MQTT_SCHEMA_VERSION_V1,
@@ -925,6 +936,12 @@ fn build_health_message(
         config_sync_state: cfg_sync.sync_state.clone(),
         config_target_hash: cfg_sync.target_hash.clone(),
         config_last_check_at: cfg_sync.last_check_at,
+        agent_version: Some(format!(
+            "{}+{}",
+            env!("CARGO_PKG_VERSION"),
+            env!("EDGE_AGENT_GIT_SHA")
+        )),
+        supported_drivers: Some(supported_drivers.to_vec()),
         timestamp: chrono::Utc::now(),
     }
 }
@@ -1612,6 +1629,7 @@ pub async fn run_mqtt_bridge(
         });
     }
     let health_config_sync = config_sync.clone();
+    let health_drivers = config.supported_drivers.clone();
     let health_alert_state = shared_alert_state.clone();
     let health_task: JoinHandle<()> = tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(health_interval_secs));
@@ -1626,6 +1644,7 @@ pub async fn run_mqtt_bridge(
                 depth_warn,
                 oldest_warn,
                 &cfg_sync,
+                &health_drivers,
             );
             if msg.status != "ok" {
                 warn!(
@@ -2226,6 +2245,7 @@ mod tests {
             on_demand_probe_connection_id: None,
             on_demand_probe_device_id: None,
             automations: vec![],
+            supported_drivers: vec![],
         };
         assert_eq!(
             cfg.command_topic(),
@@ -2495,6 +2515,7 @@ mod tests {
             on_demand_probe_connection_id: None,
             on_demand_probe_device_id: None,
             automations: vec![],
+            supported_drivers: vec![],
         }
     }
 
@@ -2938,5 +2959,51 @@ mod tests {
             "subscribe_all_topics should succeed without a live connection: {:?}",
             result.err()
         );
+    }
+
+    #[test]
+    fn connection_state_message_carries_the_failure_reason() {
+        let failed = RuntimeEvent::ConnectionStateChanged {
+            connection_id: domain::id::ConnectionId::new("conn_1"),
+            state: domain::driver::ConnectionState::Failed,
+            reason: Some("COM3: access denied".to_string()),
+        };
+        let msg = to_connection_state_message(&failed).expect("message");
+        assert_eq!(msg.reason.as_deref(), Some("COM3: access denied"));
+
+        let connected = RuntimeEvent::ConnectionStateChanged {
+            connection_id: domain::id::ConnectionId::new("conn_1"),
+            state: domain::driver::ConnectionState::Connected,
+            reason: None,
+        };
+        let json = serde_json::to_value(to_connection_state_message(&connected).expect("message"))
+            .expect("json");
+        assert!(json.get("reason").is_none());
+    }
+
+    #[test]
+    fn health_message_reports_agent_version_and_supported_drivers() {
+        let drivers = vec!["Simulator".to_string(), "S7".to_string()];
+        let msg = build_health_message(
+            "edge-01",
+            &OutboxStats {
+                depth: 0,
+                oldest_age_secs: None,
+            },
+            &BridgeMetrics::default(),
+            1000,
+            300,
+            &ConfigSyncState {
+                current_hash: None,
+                sync_state: "unknown".to_string(),
+                target_hash: None,
+                last_check_at: None,
+            },
+            &drivers,
+        );
+        let version = msg.agent_version.expect("agent version");
+        assert!(version.starts_with(env!("CARGO_PKG_VERSION")));
+        assert!(version.ends_with(env!("EDGE_AGENT_GIT_SHA")));
+        assert_eq!(msg.supported_drivers, Some(drivers));
     }
 }

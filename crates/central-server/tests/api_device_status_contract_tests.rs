@@ -275,6 +275,7 @@ async fn device_status_transitions_are_not_duplicated() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "connected".to_string(),
+                reason: None,
                 timestamp: ts1,
             },
         )
@@ -289,6 +290,7 @@ async fn device_status_transitions_are_not_duplicated() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "connected".to_string(),
+                reason: None,
                 timestamp: ts1 + chrono::Duration::seconds(1),
             },
         )
@@ -303,6 +305,7 @@ async fn device_status_transitions_are_not_duplicated() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "failed".to_string(),
+                reason: None,
                 timestamp: ts1 + chrono::Duration::seconds(2),
             },
         )
@@ -317,6 +320,7 @@ async fn device_status_transitions_are_not_duplicated() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "failed".to_string(),
+                reason: None,
                 timestamp: ts1 + chrono::Duration::seconds(7),
             },
         )
@@ -399,6 +403,7 @@ async fn device_status_changes_with_device_protocol_events() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "connected".to_string(),
+                reason: None,
                 timestamp: ts1,
             },
         )

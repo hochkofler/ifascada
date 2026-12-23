@@ -1026,10 +1026,12 @@ impl CentralPersistence for PostgresCentralPersistence {
             .execute(
                 "INSERT INTO connection_current_state
                  (connection_id, state, severity, reason, payload_json, last_change_at, last_seen_at, updated_at)
-                 VALUES ($1, $2, $3, NULL, $4, $5, $5, NOW())
+                 VALUES ($1, $2, $3, $6, $4, $5, $5, NOW())
                  ON CONFLICT (connection_id) DO UPDATE
                  SET state = EXCLUDED.state,
                      severity = EXCLUDED.severity,
+                     reason = CASE WHEN EXCLUDED.state = 'connected' THEN NULL
+                                   ELSE COALESCE(EXCLUDED.reason, connection_current_state.reason) END,
                      payload_json = EXCLUDED.payload_json,
                      last_seen_at = EXCLUDED.last_seen_at,
                      last_change_at = CASE
@@ -1044,6 +1046,7 @@ impl CentralPersistence for PostgresCentralPersistence {
                     &transition.severity,
                     &serde_json::to_value(msg)?,
                     &msg.timestamp,
+                    &msg.reason,
                 ],
             )
             .await?;
