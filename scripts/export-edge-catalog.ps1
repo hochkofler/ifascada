@@ -4,10 +4,15 @@
   portable, para llevarlo a otra base -- por ejemplo, una instalacion aislada.
 
 .DESCRIPTION
-  El catalogo no tiene API de escritura: se carga por SQL. Este script lo saca de una base donde
-  ya esta probado y genera un archivo que NO depende de los ids de origen: cada fila se ubica por
-  sus codigos (site.code, edge_code, connection_code, device_code, tag_code). Reaplicarlo es
-  seguro: lo que ya existe se actualiza (ON CONFLICT DO UPDATE), nada se borra.
+  Sirve para llevar a otra instalacion un catalogo ya probado. Genera un archivo que NO depende
+  de los ids de origen: cada fila se ubica por sus codigos (site.code, edge_code,
+  connection_code, device_code, tag_code). Al reaplicarlo, lo que ya existe se actualiza
+  (ON CONFLICT DO UPDATE) y nada se borra.
+
+  Un edge con versiones en edge_config_versions se configura desde el panel: docker/db-seed.sh
+  lo omite (lo informa) salvo SEED_OVERWRITE_MANAGED=1. Aplicar el .sql a mano con psql NO tiene
+  esa proteccion y pisa lo editado en el panel. Lo que se exporta son las tablas del catalogo
+  (el borrador), incluidos cambios que todavia no se hayan publicado.
 
   No exporta la jerarquia de contexto (edges.cell_id queda en NULL) ni historial.
 
@@ -118,6 +123,8 @@ $header = @(
     "-- Fecha: $((Get-Date).ToString('yyyy-MM-dd HH:mm'))",
     "-- Conexiones|equipos|tags: $counts",
     "-- Reaplicable: actualiza lo existente, no borra nada.",
+    "-- Aplicar con db-seed.sh (carpeta catalogo/): omite los edges configurados desde el panel.",
+    "-- A mano con psql NO hay esa proteccion: se pisa lo editado en el panel.",
     ""
 ) -join "`n"
 
