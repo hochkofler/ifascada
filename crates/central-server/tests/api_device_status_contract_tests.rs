@@ -194,6 +194,7 @@ async fn devices_current_endpoint_contract() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;
@@ -275,6 +276,7 @@ async fn device_status_transitions_are_not_duplicated() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "connected".to_string(),
+                reason: None,
                 timestamp: ts1,
             },
         )
@@ -289,6 +291,7 @@ async fn device_status_transitions_are_not_duplicated() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "connected".to_string(),
+                reason: None,
                 timestamp: ts1 + chrono::Duration::seconds(1),
             },
         )
@@ -303,6 +306,7 @@ async fn device_status_transitions_are_not_duplicated() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "failed".to_string(),
+                reason: None,
                 timestamp: ts1 + chrono::Duration::seconds(2),
             },
         )
@@ -317,6 +321,7 @@ async fn device_status_transitions_are_not_duplicated() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "failed".to_string(),
+                reason: None,
                 timestamp: ts1 + chrono::Duration::seconds(7),
             },
         )
@@ -399,6 +404,7 @@ async fn device_status_changes_with_device_protocol_events() {
                 source: "edge/test".to_string(),
                 connection_id: conn.to_string(),
                 state: "connected".to_string(),
+                reason: None,
                 timestamp: ts1,
             },
         )
@@ -581,6 +587,7 @@ async fn devices_current_last_seen_at_derives_from_tag_telemetry() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;
@@ -698,6 +705,7 @@ async fn devices_current_last_seen_at_is_null_without_tags() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;

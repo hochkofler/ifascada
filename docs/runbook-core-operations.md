@@ -153,6 +153,7 @@ powershell -ExecutionPolicy Bypass -File scripts/baseline-contracts.ps1 -ForceSt
 **Context:** on 2026-08-18, adding a single new `SerialAscii` scale (`lcc01` / COM6) turned into a multi-hour, plant-wide "edges won't connect" incident. None of it was a code bug — see the timeline below. This section exists so it does not happen again.
 
 **DO:**
+0. Prefer the web panel (section 7). On an edge managed from the panel, SQL changes stay pending until someone publishes them there.
 1. Add the new connection/device/tags purely via SQL (see `crates/central-server/migrations/`) plus a signed runtime config update. `SerialAscii` needs no new Rust code and no container restart — it is fully config-driven.
 2. Before assuming anything is broken, confirm the edge actually pulled the new config: `POST /api/edge/config/check` for that `edge_id` should return `"accepted":true`, and `"config_changed":true` if it hasn't applied it yet.
 3. If mosquitto had to be restarted for any reason, restart `central-server` once afterward too (see 3.4) — don't wait for a symptom to show up first.
@@ -170,3 +171,88 @@ powershell -ExecutionPolicy Bypass -File scripts/baseline-contracts.ps1 -ForceSt
 4. Separately, `central-server`'s own persistent MQTT session had desynced from the same round of broker restarts and stopped ingesting `lcc01`'s messages despite a healthy wildcard subscription — fixed by `docker restart ifascada-central-server` (3.4).
 5. Separately again, the 4 USB-serial (CH340) adapters on the edge host had gotten into a bad state from the same physical/USB disruption while wiring the new scale — ports opened but produced no readable data (3.5) until each was cycled at the PnP level.
 6. Total distinct root causes: 3 (broker restart churn during setup, an undetected dead MQTT session on both edge and central requiring manual restarts, and flaky USB-serial adapters) — none of them a config or parser bug. The one item that *is* a code-level gap (item 2) is tracked separately in `docs/finding-mqtt-client-stale-session-detection.md`.
+
+## 7. Configuración desde el panel
+
+Cómo funcionan el borrador, las versiones, los estados y la clave: `docs/edge-signed-runtime-config.md`.
+
+### 7.1 Orden de despliegue
+
+1. **Migración** `crates/central-server/migrations/0024_config_publishing.sql` en la base. Se puede repetir sin daño. Aplíquela a mano **antes de subir el tag** `central-v*`: el despliegue por tag (`.github/workflows/central-server.yml`) y `scripts/deploy-central.ps1 -SkipSeed` no aplican migraciones.
+2. **Clave** `CENTRAL_CONFIG_EDIT_KEY` en el host del central. El despliegue por tag solo cambia la imagen: agregue la clave al `.env` y, en el `docker-compose` de ese host, la línea `CENTRAL_CONFIG_EDIT_KEY: ${CENTRAL_CONFIG_EDIT_KEY:-}` en `environment` de `central-server`. Sin ella el panel queda de solo lectura.
+3. **Central**.
+4. **Web**.
+5. **Agentes**, de a uno. Un agente anterior sigue funcionando, pero no informa qué drivers tiene: al publicar un driver nuevo para ese edge, el panel pide confirmar que lo tiene.
+
+### 7.2 Volver a un central anterior
+
+**No lo haga si algo debe seguir apagado.** Un central anterior no conoce las versiones publicadas ni lo desactivado, y entrega el catálogo en vivo. En los edges administrados:
+
+- **Lo desactivado vuelve, aunque ya se haya publicado así.** Las conexiones y los equipos desactivados se activan de nuevo, y los tags desactivados se envían otra vez.
+- **Los cambios sin aplicar también se envían.**
+- **Un edge sin conexiones recibe el archivo de ejemplo** (`CENTRAL_EDGE_RUNTIME_CONFIG_PATH`) en vez de una configuración vacía.
+- **El efecto puede verse días después.** Los agentes descargan el cambio en su control periódico y lo cargan en el siguiente reinicio, sea cual sea el motivo. Que todo siga igual tras volver atrás no prueba nada.
+
+Antes de volver atrás:
+
+1. Liste lo que se reactivaría y los edges sin conexiones:
+
+```sql
+WITH administrados AS (
+  SELECT id, edge_code FROM edges e
+  WHERE EXISTS (SELECT 1 FROM edge_config_versions v WHERE v.edge_id = e.id)
+)
+SELECT a.edge_code, 'conexión' AS tipo, c.connection_code AS codigo, c.name AS nombre
+FROM administrados a JOIN connections c ON c.edge_id = a.id
+WHERE NOT c.enabled
+UNION ALL
+SELECT a.edge_code, 'equipo', d.device_code, d.name
+FROM administrados a JOIN connections c ON c.edge_id = a.id
+JOIN devices d ON d.connection_id = c.id
+WHERE NOT d.enabled
+UNION ALL
+SELECT a.edge_code, 'tag', t.tag_code, t.name
+FROM administrados a JOIN connections c ON c.edge_id = a.id
+JOIN devices d ON d.connection_id = c.id
+JOIN tags t ON t.device_id = d.id
+WHERE t.metadata_json->'enabled' = 'false'::jsonb
+UNION ALL
+SELECT a.edge_code, 'edge sin conexiones', a.edge_code, NULL
+FROM administrados a
+WHERE NOT EXISTS (SELECT 1 FROM connections c WHERE c.edge_id = a.id)
+ORDER BY 1, 2, 3;
+```
+
+2. Si algo de la lista debe seguir apagado, o hay un edge sin conexiones, no vuelva atrás el central: corrija hacia adelante.
+3. En el panel, publique o deshaga los cambios sin aplicar de cada edge.
+
+### 7.3 «No aplicada» después de publicar
+
+1. En el panel, abra **Historial de versiones** del edge y vuelva a la versión anterior.
+2. Con supervisor, el agente la toma solo. Sin supervisor, reinícielo en la PC.
+3. Revise el log del agente. Una causa posible es un driver que ese agente no tiene: actualícelo antes de publicar otra vez.
+
+### 7.4 El panel no deja publicar
+
+La revisión señala qué corregir. Casos que puede traer un catálogo cargado por SQL:
+
+- intervalo de lectura en 0;
+- dos equipos con el mismo número de esclavo en una conexión;
+- esclavos fuera de 1 a 247 (248 a 255 no son válidos).
+
+### 7.5 Conexión `Unknown`, de solo lectura
+
+Una conexión que el central creó sola quedó con driver `Unknown` y el panel no permite editarla. Corrija el driver por SQL y complete el resto en el panel:
+
+```sql
+UPDATE connections c SET driver_type = 'SerialAscii', updated_at = NOW()
+FROM edges e
+WHERE e.id = c.edge_id AND e.edge_code = '<edge>' AND c.connection_code = '<conexion>'
+  AND c.driver_type = 'Unknown';
+```
+
+Si el edge está administrado, el cambio queda pendiente hasta publicarlo.
+
+### 7.6 Actualizar con la semilla
+
+`docker/db-seed.sh` no modifica los edges administrados: los omite y lo informa al terminar. `SEED_OVERWRITE_MANAGED=1` obliga a pisar su borrador; el edge no cambia hasta que se publique.

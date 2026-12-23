@@ -11,4 +11,12 @@ Como se generan (en una PC con el sistema funcionando, donde el catalogo ya esta
 Son reaplicables: si el tag ya existe se actualiza, si no existe se crea. Nunca borran nada.
 Para cambiar un catalogo ya instalado: reemplazar el .sql y volver a correr instalar.ps1.
 
+EXCEPCION: un edge que ya se configura desde el panel web (tiene versiones publicadas) no se
+toca; la carga lo avisa con "OMITIDO: el edge ...". Para pisarlo con el .sql de todos modos (se
+pierde lo editado en el panel, sin registro en la auditoria), antes de instalar.ps1:
+
+    $env:SEED_OVERWRITE_MANAGED = "1"
+
+y al terminar: Remove-Item Env:SEED_OVERWRITE_MANAGED
+
 Si la carpeta esta vacia, el sistema arranca sin equipos (solo la estructura de la base).

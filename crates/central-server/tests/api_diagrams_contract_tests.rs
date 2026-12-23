@@ -72,6 +72,7 @@ async fn setup(label: &str) -> Option<(String, String)> {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let base = format!("http://{bind}");
     tokio::spawn(async move {

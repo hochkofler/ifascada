@@ -2,8 +2,9 @@ use anyhow::{Context, Result};
 use application::runtime::RuntimeEngine;
 use domain::connection::{Connection, ReconnectStrategy, ReconnectionPolicy};
 use domain::id::{ConnectionId, DeviceId, TagId};
-use domain::tag::{Tag, TagUpdateMode, TagValueType};
-use domain::{AutomationSpec, DriverType};
+use domain::tag::Tag;
+use domain::{AutomationSpec, DomainError, DriverType};
+use driver_config::tag::{parse_update_mode, parse_value_type};
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -238,12 +239,13 @@ async fn start_from_config(
                 t.source,
             );
             if let Some(vt) = t.value_type.as_deref() {
-                tag.value_type = parse_value_type(vt)?;
+                tag.value_type = parse_value_type(vt).map_err(config_error)?;
             }
             if let Some(enabled) = t.enabled {
                 tag.enabled = enabled;
             }
-            tag.update_mode = parse_update_mode(t.update_mode.as_deref(), t.interval_ms)?;
+            tag.update_mode = parse_update_mode(t.update_mode.as_deref(), t.interval_ms)
+                .map_err(config_error)?;
             if t.metadata_json.is_object() {
                 tag.metadata = t.metadata_json;
             }
@@ -526,27 +528,11 @@ fn ensure_protocol_tag_map(driver_type: &DriverType, transport: &mut Value, tags
     obj.insert("tag_map".to_string(), Value::Object(tag_map));
 }
 
-fn parse_value_type(input: &str) -> Result<TagValueType> {
-    match input.trim().to_ascii_lowercase().as_str() {
-        "float" => Ok(TagValueType::Float),
-        "integer" | "int" => Ok(TagValueType::Integer),
-        "bool" | "boolean" => Ok(TagValueType::Boolean),
-        "string" | "str" => Ok(TagValueType::String),
-        other => Err(anyhow::anyhow!("unsupported tag value_type '{}'", other)),
-    }
-}
-
-fn parse_update_mode(mode: Option<&str>, interval_ms: Option<u64>) -> Result<TagUpdateMode> {
-    let m = mode.unwrap_or("polling").trim().to_ascii_lowercase();
-    let interval = interval_ms.unwrap_or(1000);
-    match m.as_str() {
-        "polling" => Ok(TagUpdateMode::Polling { interval_ms: interval }),
-        "on_change" | "onchange" => Ok(TagUpdateMode::OnChange),
-        "on_message" | "onmessage" => Ok(TagUpdateMode::OnMessage),
-        "polling_on_change" | "pollingonchange" => {
-            Ok(TagUpdateMode::PollingOnChange { interval_ms: interval })
-        }
-        other => Err(anyhow::anyhow!("unsupported update_mode '{}'", other)),
+/// Conserva el texto que el agente mostraba antes, sin el prefijo de `DomainError`.
+fn config_error(error: DomainError) -> anyhow::Error {
+    match error {
+        DomainError::ConfigurationError(message) => anyhow::Error::msg(message),
+        other => other.into(),
     }
 }
 
@@ -649,21 +635,11 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_update_mode_defaults_polling() {
-        let m = parse_update_mode(None, None).unwrap();
-        match m {
-            TagUpdateMode::Polling { interval_ms } => assert_eq!(interval_ms, 1000),
-            _ => panic!("expected polling"),
-        }
-    }
-
-    #[test]
-    fn test_parse_update_mode_on_message() {
-        let m = parse_update_mode(Some("on_message"), None).unwrap();
-        match m {
-            TagUpdateMode::OnMessage => {}
-            _ => panic!("expected on_message"),
-        }
+    fn test_config_error_keeps_previous_message() {
+        let value_type = parse_value_type("decimal").map_err(config_error).unwrap_err();
+        assert_eq!(value_type.to_string(), "unsupported tag value_type 'decimal'");
+        let mode = parse_update_mode(Some("nunca"), None).map_err(config_error).unwrap_err();
+        assert_eq!(mode.to_string(), "unsupported update_mode 'nunca'");
     }
 
     #[test]

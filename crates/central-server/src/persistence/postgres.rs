@@ -670,10 +670,11 @@ impl CentralPersistence for PostgresCentralPersistence {
         } else {
             None
         };
+        // Con el reloj del agente adelantado, este latido taparia a los siguientes.
         self.client
             .execute(
                 "INSERT INTO edge_health_events (edge_id, status, payload_json, ts)
-                 VALUES ($1, $2, $3, $4)",
+                 VALUES ($1, $2, $3, LEAST($4::timestamptz, NOW()))",
                 &[&edge_id, &msg.status, &payload, &msg.timestamp],
             )
             .await?;
@@ -1026,10 +1027,12 @@ impl CentralPersistence for PostgresCentralPersistence {
             .execute(
                 "INSERT INTO connection_current_state
                  (connection_id, state, severity, reason, payload_json, last_change_at, last_seen_at, updated_at)
-                 VALUES ($1, $2, $3, NULL, $4, $5, $5, NOW())
+                 VALUES ($1, $2, $3, $6, $4, $5, $5, NOW())
                  ON CONFLICT (connection_id) DO UPDATE
                  SET state = EXCLUDED.state,
                      severity = EXCLUDED.severity,
+                     reason = CASE WHEN EXCLUDED.state = 'connected' THEN NULL
+                                   ELSE COALESCE(EXCLUDED.reason, connection_current_state.reason) END,
                      payload_json = EXCLUDED.payload_json,
                      last_seen_at = EXCLUDED.last_seen_at,
                      last_change_at = CASE
@@ -1044,6 +1047,7 @@ impl CentralPersistence for PostgresCentralPersistence {
                     &transition.severity,
                     &serde_json::to_value(msg)?,
                     &msg.timestamp,
+                    &msg.reason,
                 ],
             )
             .await?;
@@ -1564,18 +1568,23 @@ async fn ensure_connection_row(
     edge_id: i64,
     connection_code: &str,
 ) -> Result<i64> {
-    let row = client
-        .query_one(
+    // La fila existente no se toca: su `xmin` es la revision con que el modulo de configuracion
+    // detecta ediciones simultaneas, y cada cambio de estado la haria vencer.
+    let select = "SELECT id FROM connections WHERE edge_id = $1 AND connection_code = $2";
+    if let Some(row) = client.query_opt(select, &[&edge_id, &connection_code]).await? {
+        return Ok(row.get(0));
+    }
+    client
+        .execute(
             "INSERT INTO connections
              (edge_id, connection_code, name, driver_type, metadata_json, updated_at)
              VALUES ($1, $2, $2, 'Unknown', '{}'::jsonb, NOW())
-             ON CONFLICT (edge_id, connection_code) DO UPDATE
-             SET updated_at = NOW()
-             RETURNING id",
+             ON CONFLICT (edge_id, connection_code) DO NOTHING",
             &[&edge_id, &connection_code],
         )
         .await?;
-    Ok(row.get::<_, i64>(0))
+    let row = client.query_one(select, &[&edge_id, &connection_code]).await?;
+    Ok(row.get(0))
 }
 
 async fn resolve_device_id(client: &Client, edge_id: i64, device_code: &str) -> Result<Option<i64>> {

@@ -19,6 +19,7 @@ use tracing::{error, info, warn};
 const DEFAULT_COMMAND_DEDUP_MS: u64 = 30_000;
 const DEFAULT_WRITE_CIRCUIT_FAIL_THRESHOLD: u64 = 0;
 const DEFAULT_WRITE_CIRCUIT_COOLDOWN_MS: u64 = 0;
+const MAX_FAILURE_REASON_CHARS: usize = 300;
 
 pub enum ConnectionCommand {
     Stop,
@@ -80,11 +81,16 @@ struct PendingWriteCommand {
 }
 
 impl ConnectionRuntime {
-    fn publish_connection_state(&self, state: domain::driver::ConnectionState) {
+    fn publish_connection_state(
+        &self,
+        state: domain::driver::ConnectionState,
+        reason: Option<String>,
+    ) {
         self.event_bus
             .publish(RuntimeEvent::ConnectionStateChanged {
                 connection_id: self.connection.id.clone(),
                 state,
+                reason,
             });
     }
 
@@ -264,8 +270,8 @@ impl ConnectionRuntime {
                                 Some(format!("poll_error: {}", e)),
                             );
                             let _ = self.driver.disconnect().await;
-                            self.publish_connection_state(domain::driver::ConnectionState::Disconnected);
-                            self.record_connection_failure();
+                            self.publish_connection_state(domain::driver::ConnectionState::Disconnected, None);
+                            self.record_connection_failure(e.to_string());
                         }
                     }
                 }
@@ -273,7 +279,7 @@ impl ConnectionRuntime {
         }
 
         let _ = self.driver.disconnect().await;
-        self.publish_connection_state(domain::driver::ConnectionState::Disconnected);
+        self.publish_connection_state(domain::driver::ConnectionState::Disconnected, None);
         info!("Stopped ConnectionRuntime for {}", self.connection.id);
     }
 
@@ -403,7 +409,7 @@ impl ConnectionRuntime {
         self.pending_writes_high.clear();
         self.pending_writes_normal.clear();
         let _ = self.driver.disconnect().await;
-        self.publish_connection_state(domain::driver::ConnectionState::Disconnected);
+        self.publish_connection_state(domain::driver::ConnectionState::Disconnected, None);
     }
 
     async fn attempt_connect_if_due(&mut self) -> bool {
@@ -424,27 +430,28 @@ impl ConnectionRuntime {
             }
         }
 
-        self.publish_connection_state(domain::driver::ConnectionState::Connecting);
+        self.publish_connection_state(domain::driver::ConnectionState::Connecting, None);
         match self.driver.connect().await {
             Ok(_) => {
                 self.retry_attempts = 0;
                 self.next_retry_at = None;
                 self.retries_exhausted = false;
-                self.publish_connection_state(domain::driver::ConnectionState::Connected);
+                self.publish_connection_state(domain::driver::ConnectionState::Connected, None);
                 true
             }
             Err(e) => {
                 error!("Failed to connect {}: {}", self.connection.id, e);
-                self.record_connection_failure();
+                self.record_connection_failure(e.to_string());
                 false
             }
         }
     }
 
-    fn record_connection_failure(&mut self) {
+    fn record_connection_failure(&mut self, reason: String) {
         self.retry_attempts = self.retry_attempts.saturating_add(1);
 
-        self.publish_connection_state(domain::driver::ConnectionState::Failed);
+        let reason = reason.chars().take(MAX_FAILURE_REASON_CHARS).collect();
+        self.publish_connection_state(domain::driver::ConnectionState::Failed, Some(reason));
 
         if let Some(max) = self.connection.reconnection.max_retries {
             if self.retry_attempts >= max {

@@ -71,7 +71,7 @@ jobs:
             exit 0
           }
           $changed = git diff --name-only "$prevTag" "${{ github.ref_name }}"
-          $relevant = $changed | Where-Object { $_ -match '^(central-server/|crates/(domain|application|infrastructure|central-server)/|Cargo\.(toml|lock)$)' }
+          $relevant = $changed | Where-Object { $_ -match '^(central-server/|crates/(domain|application|driver-config|infrastructure|central-server)/|Cargo\.(toml|lock)$)' }
           if (-not $relevant) {
             Write-Error "Tag ${{ github.ref_name }} does not change anything relevant to central-server since $prevTag -- refusing to build/deploy a no-op release."
             exit 1
@@ -83,7 +83,11 @@ jobs:
         shell: pwsh
         run: |
           cargo check --package central-server
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --package central-server
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --package driver-config
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Build Docker image
         shell: pwsh

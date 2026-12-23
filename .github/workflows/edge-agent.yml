@@ -64,7 +64,7 @@ jobs:
             exit 0
           }
           $changed = git diff --name-only "$prevTag" "${{ github.ref_name }}"
-          $relevant = $changed | Where-Object { $_ -match '^(crates/(domain|application|infrastructure|edge-agent|edge-supervisor)/|Cargo\.(toml|lock)$|deploy/edge-1\.0\.0-runtime/)' }
+          $relevant = $changed | Where-Object { $_ -match '^(crates/(domain|application|driver-config|infrastructure|edge-agent|edge-supervisor)/|Cargo\.(toml|lock)$|deploy/edge-1\.0\.0-runtime/)' }
           if (-not $relevant) {
             Write-Error "Tag ${{ github.ref_name }} does not change anything relevant to edge-agent since $prevTag -- refusing to build/release a no-op release."
             exit 1
@@ -76,11 +76,17 @@ jobs:
         shell: pwsh
         run: |
           cargo check --package edge-agent
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --package edge-agent
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --package driver-config
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # El supervisor viaja en el mismo paquete y es lo que la tarea programada lanza,
           # asi que se compila y se prueba en el mismo pipeline que el agente.
           cargo check --package edge-supervisor
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --package edge-supervisor
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Run updater contract tests
         shell: pwsh

@@ -1,4 +1,4 @@
-import { Activity } from "lucide-react";
+import { Activity, Settings2 } from "lucide-react";
 import type { NavModule } from "@/components/app-shell-chrome/nav";
 
 /**
@@ -26,5 +26,11 @@ export const NAV_MODULES: readonly NavModule[] = [
       { labelKey: "nav.history", to: "/history" },
       { labelKey: "nav.connections", to: "/connections" },
     ],
+  },
+  {
+    labelKey: "nav.configuration",
+    icon: Settings2,
+    disabled: false,
+    subItems: [{ labelKey: "nav.equipment", to: "/config" }],
   },
 ];

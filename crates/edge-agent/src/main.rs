@@ -1,4 +1,4 @@
-use application::runtime::{DriverRegistry, RuntimeEngine};
+use application::runtime::{DriverFactory, DriverRegistry, RuntimeEngine};
 use domain::{ActionSpec, AutomationSpec, DriverType, ExecutionScope, NumericOperator, TriggerSpec};
 use infrastructure::drivers::modbus_rtu::ModbusRtuFactory;
 use infrastructure::drivers::modbus_tcp::ModbusTcpFactory;
@@ -35,12 +35,20 @@ async fn main() -> anyhow::Result<()> {
         env!("EDGE_AGENT_GIT_SHA")
     );
 
+    // Single list: what gets registered is exactly what the heartbeat reports.
+    let drivers: [(&str, Box<dyn DriverFactory>); 5] = [
+        ("Simulator", Box::new(SimulatorFactory)),
+        ("ModbusRTU", Box::new(ModbusRtuFactory)),
+        ("ModbusTCP", Box::new(ModbusTcpFactory)),
+        ("S7", Box::new(S7Factory)),
+        ("SerialAscii", Box::new(SerialAsciiFactory)),
+    ];
+    let supported_drivers: Vec<String> =
+        drivers.iter().map(|(name, _)| name.to_string()).collect();
     let mut registry = DriverRegistry::new();
-    registry.register(DriverType::new("Simulator")?, Box::new(SimulatorFactory));
-    registry.register(DriverType::new("ModbusRTU")?, Box::new(ModbusRtuFactory));
-    registry.register(DriverType::new("ModbusTCP")?, Box::new(ModbusTcpFactory));
-    registry.register(DriverType::new("S7")?, Box::new(S7Factory));
-    registry.register(DriverType::new("SerialAscii")?, Box::new(SerialAsciiFactory));
+    for (name, factory) in drivers {
+        registry.register(DriverType::new(name)?, factory);
+    }
 
     let mut engine = RuntimeEngine::new(registry);
     let mut runtime_automations: Vec<AutomationSpec> = Vec::new();
@@ -243,6 +251,7 @@ async fn main() -> anyhow::Result<()> {
             on_demand_probe_connection_id: std::env::var("EDGE_ON_DEMAND_PROBE_CONNECTION_ID").ok(),
             on_demand_probe_device_id: std::env::var("EDGE_ON_DEMAND_PROBE_DEVICE_ID").ok(),
             automations: effective_automations,
+            supported_drivers,
         };
 
         let engine = Arc::new(engine);

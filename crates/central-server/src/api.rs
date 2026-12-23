@@ -6,8 +6,7 @@ use axum::{Json, Router};
 use hmac::{Hmac, Mac};
 use domain::{TagStatusInput, evaluate_tag_connection_status};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use std::convert::Infallible;
 use std::fs;
 use std::sync::Arc;
@@ -16,6 +15,9 @@ use rumqttc::{AsyncClient, QoS};
 use tokio::time::Duration;
 use tower_http::cors::{Any, CorsLayer};
 use tracing::{error, info, warn};
+use crate::config::{
+    self, build_payload, latest_version, payload_hash, to_hex, ConfigEditSettings, PayloadMode,
+};
 use crate::edge_control::{wait_for_order, EdgeWaiters, PendingOrder};
 
 #[derive(Clone)]
@@ -27,6 +29,7 @@ pub struct ApiState {
     pub waiters: EdgeWaiters,
     /// How long a supervisor's long-poll is held before it is answered empty.
     pub control_wait: Duration,
+    pub config: ConfigEditSettings,
 }
 
 #[derive(Clone)]
@@ -342,7 +345,7 @@ struct SignedRuntimeConfigEnvelope {
     signature_hex: String,
 }
 
-fn default_edge_stale_after_secs() -> i64 {
+pub(crate) fn default_edge_stale_after_secs() -> i64 {
     std::env::var("CENTRAL_EDGE_STALE_AFTER_SECS_DEFAULT")
         .ok()
         .and_then(|v| v.parse::<i64>().ok())
@@ -386,6 +389,7 @@ pub async fn run_api_server(state: ApiState, bind: &str) -> Result<()> {
         .route("/api/edge/config/check", post(edge_config_check))
         .route("/api/edge/config/runtime", get(get_edge_runtime_config))
         .route("/api/stream/events", get(stream_events))
+        .merge(config::router())
         .merge(crate::diagrams::router())
         .layer(cors)
         .with_state(state);
@@ -1262,297 +1266,35 @@ async fn get_edge_runtime_config(
     Ok(Json(env))
 }
 
+/// La ultima version publicada del edge; sin versiones, el catalogo en vivo o el archivo.
 async fn read_runtime_payload_and_hash(
     state: &ApiState,
     edge_id: &str,
 ) -> Result<(String, String), axum::http::StatusCode> {
-    let payload_json = if let Some(db_payload) = build_runtime_payload_from_db(state, edge_id).await? {
+    let db_error = |e: tokio_postgres::Error| {
+        error!("could not read runtime config for {}: {}", edge_id, e);
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR
+    };
+    let client = state.client.as_ref();
+    if let Some(version) = latest_version(client, edge_id).await.map_err(db_error)? {
+        return Ok((version.payload_json, version.config_hash));
+    }
+    let db_payload = build_payload(client, edge_id, PayloadMode::Legacy)
+        .await
+        .map_err(db_error)?;
+    // La primera edicion crea la version base en la misma transaccion. Si ocurrio mientras se
+    // armaba el payload, este puede traer el borrador: se vuelve a preguntar antes de servirlo.
+    if let Some(version) = latest_version(client, edge_id).await.map_err(db_error)? {
+        return Ok((version.payload_json, version.config_hash));
+    }
+    let payload_json = if let Some(db_payload) = db_payload {
         db_payload
     } else {
         fs::read_to_string(&state.edge_cfg.runtime_config_path)
             .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
     };
-    let config_hash = to_hex(Sha256::digest(payload_json.as_bytes()).as_slice());
+    let config_hash = payload_hash(&payload_json);
     Ok((payload_json, config_hash))
-}
-
-async fn build_runtime_payload_from_db(
-    state: &ApiState,
-    edge_id: &str,
-) -> Result<Option<String>, axum::http::StatusCode> {
-    let connection_rows = state
-        .client
-        .query(
-            "SELECT c.id, c.connection_code, c.name, c.driver_type, c.metadata_json
-             FROM connections c
-             JOIN edges e ON e.id = c.edge_id
-             WHERE e.edge_code = $1
-             ORDER BY c.id",
-            &[&edge_id],
-        )
-        .await
-        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
-    if connection_rows.is_empty() {
-        return Ok(None);
-    }
-
-    let mut connections_out = Vec::with_capacity(connection_rows.len());
-    let mut automations_out: Vec<Value> = Vec::new();
-    for row in connection_rows {
-        let connection_pk: i64 = row.get(0);
-        let connection_code: String = row.get(1);
-        let connection_name: String = row.get(2);
-        let driver_type: String = row.get(3);
-        let metadata_json: Value = row.get(4);
-        if !is_supported_edge_driver(&driver_type) {
-            info!(
-                "skipping runtime config connection '{}' with unsupported driver_type '{}'",
-                connection_code, driver_type
-            );
-            continue;
-        }
-        if let Some(entries) = metadata_json.get("automations").and_then(|v| v.as_array()) {
-            for entry in entries {
-                if !entry.is_object() {
-                    continue;
-                }
-                automations_out.push(entry.clone());
-            }
-        }
-
-        let tags_rows = state
-            .client
-            .query(
-                "SELECT t.tag_code, t.name, d.device_code, t.source, t.value_type, t.metadata_json
-                 FROM tags t
-                 JOIN devices d ON d.id = t.device_id
-                 WHERE d.connection_id = $1
-                 ORDER BY t.id",
-                &[&connection_pk],
-            )
-            .await
-            .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
-
-        let mut tags_out = Vec::with_capacity(tags_rows.len());
-        let mut serial_tag_map = Map::new();
-        for tr in tags_rows {
-            let tag_code: String = tr.get(0);
-            let tag_code_for_transport = tag_code.clone();
-            let tag_name: String = tr.get(1);
-            let device_code: String = tr.get(2);
-            let source: String = tr.get(3);
-            let source_for_transport = source.clone();
-            let value_type: String = tr.get(4);
-            let tag_meta: Value = tr.get(5);
-
-            let enabled = tag_meta
-                .get("enabled")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true);
-            let (update_mode, interval_ms) = parse_tag_update_runtime_fields(&tag_meta);
-
-            tags_out.push(json!({
-                "id": tag_code,
-                "name": tag_name,
-                "device_id": device_code,
-                "source": source,
-                "enabled": enabled,
-                "value_type": value_type.to_ascii_lowercase(),
-                "update_mode": update_mode,
-                "interval_ms": interval_ms,
-                "metadata_json": tag_meta.clone()
-            }));
-            serial_tag_map.insert(
-                tag_code_for_transport.clone(),
-                Value::String(source_for_transport),
-            );
-
-            // Tag-scoped automations: infer trigger.tag_id from the tag context when omitted.
-            if let Some(entries) = tag_meta.get("automations").and_then(|v| v.as_array()) {
-                for entry in entries {
-                    if let Some(enriched) = enrich_automation_with_tag_context(entry, &tag_code_for_transport) {
-                        automations_out.push(enriched);
-                    }
-                }
-            }
-        }
-
-        let mut transport =
-            build_transport_for_runtime(state, connection_pk, &driver_type, &metadata_json).await?;
-        if driver_type.eq_ignore_ascii_case("SerialAscii") {
-            if !transport.is_object() {
-                transport = Value::Object(Map::new());
-            }
-            if let Some(obj) = transport.as_object_mut() {
-                if !obj.contains_key("tag_map") {
-                    obj.insert("tag_map".to_string(), Value::Object(serial_tag_map));
-                }
-            }
-        }
-        let timeout_ms = extract_connection_timeout_ms(&metadata_json).unwrap_or(1500);
-        let reconnect_delay_ms = extract_reconnect_delay_ms(&metadata_json).unwrap_or(1000);
-        let max_retries = extract_max_retries(&metadata_json);
-
-        connections_out.push(json!({
-            "id": connection_code,
-            "name": connection_name,
-            "driver_type": driver_type,
-            "timeout_ms": timeout_ms,
-            "reconnect_delay_ms": reconnect_delay_ms,
-            "max_retries": max_retries,
-            "transport": transport,
-            "tags": tags_out
-        }));
-    }
-
-    let payload = json!({
-        "connections": connections_out,
-        "automations": automations_out
-    });
-    let payload_json =
-        serde_json::to_string(&payload).map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Some(payload_json))
-}
-
-fn is_supported_edge_driver(driver_type: &str) -> bool {
-    matches!(
-        driver_type.trim().to_ascii_lowercase().as_str(),
-        "modbusrtu" | "modbustcp" | "s7" | "serialascii" | "simulator"
-    )
-}
-
-fn enrich_automation_with_tag_context(entry: &Value, tag_code: &str) -> Option<Value> {
-    let mut auto = entry.as_object()?.clone();
-    let mut trigger = auto
-        .get("trigger")
-        .and_then(|v| v.as_object())
-        .cloned()
-        .unwrap_or_default();
-    if !trigger.contains_key("tag_id") {
-        trigger.insert("tag_id".to_string(), Value::String(tag_code.to_string()));
-    }
-    auto.insert("trigger".to_string(), Value::Object(trigger));
-    Some(Value::Object(auto))
-}
-
-async fn build_transport_for_runtime(
-    state: &ApiState,
-    connection_pk: i64,
-    driver_type: &str,
-    metadata_json: &Value,
-) -> Result<Value, axum::http::StatusCode> {
-    if driver_type.eq_ignore_ascii_case("ModbusRTU") {
-        let mut out = Map::new();
-        let serial = metadata_json
-            .pointer("/transport/serial")
-            .cloned()
-            .or_else(|| metadata_json.get("serial").cloned())
-            .unwrap_or_else(|| json!({"port":"COM10","baud_rate":9600,"data_bits":8,"stop_bits":1,"parity":"N"}));
-        out.insert("serial".to_string(), serial);
-
-        if let Some(protocol) = metadata_json.get("protocol").and_then(|v| v.as_object()) {
-            for (k, v) in protocol {
-                out.insert(k.clone(), v.clone());
-            }
-        }
-
-        let device_rows = state
-            .client
-            .query(
-                "SELECT device_code, metadata_json
-                 FROM devices
-                 WHERE connection_id = $1",
-                &[&connection_pk],
-            )
-            .await
-            .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
-        let mut device_unit_map = Map::new();
-        for dr in device_rows {
-            let device_code: String = dr.get(0);
-            let meta: Value = dr.get(1);
-            if let Some(unit) = meta
-                .pointer("/modbus/slave_id")
-                .and_then(|v| v.as_u64())
-                .and_then(|v| u8::try_from(v).ok())
-            {
-                device_unit_map.insert(
-                    device_code,
-                    Value::Number(serde_json::Number::from(unit)),
-                );
-            }
-        }
-        out.insert("device_unit_map".to_string(), Value::Object(device_unit_map));
-        return Ok(Value::Object(out));
-    }
-
-    if driver_type.eq_ignore_ascii_case("SerialAscii") {
-        let mut out = Map::new();
-        if let Some(serial) = metadata_json.pointer("/transport/serial").cloned() {
-            out.insert("serial".to_string(), serial);
-        }
-        if let Some(frame) = metadata_json.get("frame").cloned() {
-            out.insert("frame".to_string(), frame);
-        }
-        if let Some(parser) = metadata_json.get("parser").cloned() {
-            out.insert("parser".to_string(), parser);
-        }
-        if let Some(read_timeout_ms) = metadata_json
-            .pointer("/frame/read_timeout_ms")
-            .and_then(|v| v.as_u64())
-            .or_else(|| metadata_json.get("read_timeout_ms").and_then(|v| v.as_u64()))
-        {
-            out.insert(
-                "read_timeout_ms".to_string(),
-                Value::Number(serde_json::Number::from(read_timeout_ms)),
-            );
-        }
-        return Ok(Value::Object(out));
-    }
-
-    if let Some(transport) = metadata_json.get("transport").cloned() {
-        return Ok(transport);
-    }
-    Ok(metadata_json.clone())
-}
-
-fn extract_connection_timeout_ms(metadata_json: &Value) -> Option<u64> {
-    metadata_json
-        .pointer("/timeouts/request_timeout_ms")
-        .and_then(|v| v.as_u64())
-        .or_else(|| metadata_json.get("timeout_ms").and_then(|v| v.as_u64()))
-}
-
-fn extract_reconnect_delay_ms(metadata_json: &Value) -> Option<u64> {
-    metadata_json
-        .pointer("/timeouts/reconnect_delay_ms")
-        .and_then(|v| v.as_u64())
-        .or_else(|| metadata_json.get("reconnect_delay_ms").and_then(|v| v.as_u64()))
-}
-
-fn extract_max_retries(metadata_json: &Value) -> Option<u32> {
-    metadata_json
-        .pointer("/timeouts/max_retries")
-        .and_then(|v| v.as_u64())
-        .and_then(|v| u32::try_from(v).ok())
-        .or_else(|| {
-            metadata_json
-                .get("max_retries")
-                .and_then(|v| v.as_u64())
-                .and_then(|v| u32::try_from(v).ok())
-        })
-}
-
-fn parse_tag_update_runtime_fields(tag_meta: &Value) -> (String, u64) {
-    let update_mode = tag_meta
-        .get("update_mode")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_else(|| "polling".to_string());
-    let interval_ms = tag_meta
-        .get("interval_ms")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(1000);
-    (update_mode, interval_ms)
 }
 
 fn from_hex(input: &str) -> anyhow::Result<Vec<u8>> {
@@ -1576,16 +1318,6 @@ fn hex_nibble(b: u8) -> anyhow::Result<u8> {
         b'A'..=b'F' => Ok(10 + b - b'A'),
         _ => Err(anyhow::anyhow!("invalid hex character '{}'", b as char)),
     }
-}
-
-fn to_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
 }
 
 async fn get_tag_history(

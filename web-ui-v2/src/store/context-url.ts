@@ -9,10 +9,23 @@ export const CONTEXT_KEYS = ["site", "line", "area", "cell", "edge"] as const;
 export type ContextKey = (typeof CONTEXT_KEYS)[number];
 export type OperationalContext = Record<ContextKey, string>;
 
-export function contextFromSearch(search: string): Partial<OperationalContext> {
+/** En /config, `?edge=` es el edge que se está configurando, no un filtro de contexto. */
+function contextKeys(pathname: string): readonly ContextKey[] {
+  return pathname === "/config" ? CONTEXT_KEYS.filter((key) => key !== "edge") : CONTEXT_KEYS;
+}
+
+export function inSync(
+  search: Record<string, unknown>,
+  ctx: OperationalContext,
+  pathname: string
+): boolean {
+  return contextKeys(pathname).every((key) => String(search[key] ?? "") === ctx[key]);
+}
+
+export function contextFromSearch(search: string, pathname = ""): Partial<OperationalContext> {
   const params = new URLSearchParams(search);
   const out: Partial<OperationalContext> = {};
-  for (const key of CONTEXT_KEYS) {
+  for (const key of contextKeys(pathname)) {
     const value = params.get(key);
     if (value) out[key] = value;
   }
@@ -25,10 +38,11 @@ export function contextFromSearch(search: string): Partial<OperationalContext> {
  */
 export function mergeContextIntoSearch(
   prev: Record<string, unknown>,
-  ctx: OperationalContext
+  ctx: OperationalContext,
+  pathname = ""
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...prev };
-  for (const key of CONTEXT_KEYS) {
+  for (const key of contextKeys(pathname)) {
     if (ctx[key]) next[key] = ctx[key];
     else delete next[key];
   }

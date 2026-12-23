@@ -14,7 +14,8 @@
     6. Instala cada edge de -EdgeCode como tarea programada al inicio (usuario SYSTEM).
 
   Reejecutarlo con un paquete nuevo es la forma de actualizar: los datos quedan en los
-  volumenes de Docker y no se tocan.
+  volumenes de Docker y no se tocan. Tampoco los edges ya configurados desde el panel: la carga
+  del catalogo los omite, salvo que se corra con $env:SEED_OVERWRITE_MANAGED = "1".
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -EdgeCode th-mp01
@@ -178,7 +179,7 @@ Copy-Item -Force (Join-Path $pkg "version.json") (Join-Path $InstallRoot "versio
 
 $envPath = Join-Path $InstallRoot ".env"
 $orden = @("TIMESCALE_IMAGE", "REDIS_IMAGE", "MOSQUITTO_IMAGE", "SEED_IMAGE", "CENTRAL_IMAGE", "WEB_UI_IMAGE",
-           "POSTGRES_PASSWORD", "EDGE_ENROLL_TOKEN", "EDGE_CONFIG_SECRET",
+           "POSTGRES_PASSWORD", "EDGE_ENROLL_TOKEN", "EDGE_CONFIG_SECRET", "CENTRAL_CONFIG_EDIT_KEY",
            "WEB_UI_PORT", "CENTRAL_API_PORT", "MQTT_PORT", "PG_PORT", "SEED_PROFILE")
 if (Test-Path $envPath) {
     Write-Host "  .env existente: se conservan claves y puertos"

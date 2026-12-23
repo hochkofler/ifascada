@@ -2226,3 +2226,103 @@ async fn test_runtime_write_audit_query_filters_by_time_window() {
 
     engine.stop_all().await;
 }
+
+struct UnreachableDriver {
+    error: String,
+}
+
+#[async_trait]
+impl DriverConnection for UnreachableDriver {
+    async fn connect(&mut self) -> Result<(), domain::error::DomainError> {
+        Err(domain::error::DomainError::DriverError(self.error.clone()))
+    }
+
+    async fn disconnect(&mut self) -> Result<(), domain::error::DomainError> {
+        Ok(())
+    }
+
+    fn is_connected(&self) -> bool {
+        false
+    }
+
+    fn state(&self) -> ConnectionState {
+        ConnectionState::Disconnected
+    }
+
+    async fn poll(
+        &mut self,
+    ) -> Result<
+        Vec<(TagId, Result<TagValue, domain::error::DomainError>)>,
+        domain::error::DomainError,
+    > {
+        Ok(vec![])
+    }
+
+    async fn write(
+        &mut self,
+        _tag_id: TagId,
+        _value: TagValue,
+    ) -> Result<(), domain::error::DomainError> {
+        Ok(())
+    }
+}
+
+struct UnreachableFactory {
+    error: String,
+}
+
+impl DriverFactory for UnreachableFactory {
+    fn create(&self, _conn: &Connection) -> Box<dyn DriverConnection> {
+        Box::new(UnreachableDriver {
+            error: self.error.clone(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn test_runtime_failed_connection_reports_truncated_reason() {
+    // Multibyte para comprobar que el recorte es por caracteres y no por bytes.
+    let error = "\u{f1}".repeat(400);
+    let mut registry = DriverRegistry::new();
+    registry.register(
+        DriverType::new("unreachable").unwrap(),
+        Box::new(UnreachableFactory {
+            error: error.clone(),
+        }),
+    );
+
+    let mut engine = RuntimeEngine::new(registry);
+    let mut events = engine.event_bus().subscribe();
+    let mut conn = Connection::new(
+        ConnectionId::new("conn_unreachable"),
+        "Conn Unreachable".into(),
+        DriverType::new("unreachable").unwrap(),
+        serde_json::json!({}),
+    );
+    conn.timeout_ms = 20;
+
+    engine.start_connection(conn, vec![]).await.unwrap();
+    sleep(Duration::from_millis(150)).await;
+    engine.stop_all().await;
+
+    let expected: String = domain::error::DomainError::DriverError(error)
+        .to_string()
+        .chars()
+        .take(300)
+        .collect();
+    let mut failed = 0usize;
+    while let Ok(evt) = events.try_recv() {
+        if let application::runtime::RuntimeEvent::ConnectionStateChanged {
+            state, reason, ..
+        } = evt
+        {
+            if state == ConnectionState::Failed {
+                failed += 1;
+                assert_eq!(reason.as_deref(), Some(expected.as_str()));
+            } else {
+                assert_eq!(reason, None, "only Failed carries a reason");
+            }
+        }
+    }
+    assert!(failed >= 1, "expected at least one Failed state");
+}

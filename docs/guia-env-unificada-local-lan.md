@@ -38,6 +38,9 @@ CENTRAL_REDIS_ENABLED=true
 CENTRAL_REDIS_URL=redis://192.168.103.70:56379/
 CENTRAL_REDIS_EVENT_CHANNEL=scada:rt:events
 CENTRAL_REDIS_KEY_TTL_SECS=300
+
+# Clave para editar la configuracion desde el panel (solo ASCII). Vacia = edicion deshabilitada.
+CENTRAL_CONFIG_EDIT_KEY=
 ```
 
 ### 3.2 `./.env.edge-com7`
@@ -142,6 +145,9 @@ psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disa
 psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0016_telemetry_received_at.sql"
 psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0013_scale_manual_config_in_catalog.sql"
 psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0014_dev_seed_modbus_rtu_com10_multi_slave.sql"
+psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0020_edge_control_command.sql"
+psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0023_diagrams_and_tag_limits.sql"
+psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0024_config_publishing.sql"
 ```
 
 Distribucion de configuracion sin tablas nuevas:

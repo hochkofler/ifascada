@@ -25,6 +25,7 @@ pub enum RuntimeEvent {
     ConnectionStateChanged {
         connection_id: domain::id::ConnectionId,
         state: domain::driver::ConnectionState,
+        reason: Option<String>,
     },
     DeviceProtocolStateChanged {
         connection_id: ConnectionId,

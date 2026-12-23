@@ -165,6 +165,7 @@ async fn spawn_test_server(read_client: Client) -> (String, tokio::task::JoinHan
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;
@@ -262,6 +263,7 @@ async fn sse_default_excludes_raw_and_no_replay() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;
@@ -328,6 +330,7 @@ async fn sse_replay_true_returns_history() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;
