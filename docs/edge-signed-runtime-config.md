@@ -32,7 +32,8 @@ This flow allows `edge-agent` to receive runtime config from `central-server` wi
 - `CENTRAL_EDGE_RUNTIME_CONFIG_PATH` (default: `crates/edge-agent/config/bootstrap.example.json`) fallback only when edge has no runtime config in DB catalog.
 
 Runtime payload source in central:
-1. Primary: DB catalog (`connections` + `devices` + `tags`) filtered by `edge_id`.
+0. Edge managed from the web panel: its latest published version (`edge_config_versions`). See "Configuración desde el panel" below.
+1. Edge not managed yet: DB catalog (`connections` + `devices` + `tags`) filtered by `edge_id`.
 2. Automation source: `connections.metadata_json.automations[]` merged into top-level `automations` in payload.
 3. Fallback: local file path `CENTRAL_EDGE_RUNTIME_CONFIG_PATH`.
 
@@ -139,3 +140,41 @@ Subscribe example:
 ```powershell
 mosquitto_sub -h 127.0.0.1 -p 51883 -t "scada/+/edge/+/health/runtime" -v
 ```
+
+## Configuración desde el panel: borrador y publicación
+
+La pantalla **Configuración → Equipos** de la web guarda los cambios en un borrador. El edge no recibe nada hasta que alguien usa **Revisar y aplicar**.
+
+| | Dónde está | Quién lo usa |
+|---|---|---|
+| Borrador | `edges`, `connections`, `devices`, `tags` | El panel |
+| Versión publicada | `edge_config_versions` | El edge, al arrancar y en cada `config/check` |
+
+- Un edge pasa a estar **administrado** con el primer cambio hecho desde el panel. En ese momento el central guarda como versión 1 (`baseline`) lo que el edge venía recibiendo.
+- Un edge sin versiones sigue como antes: recibe el catálogo en vivo.
+- Si un edge administrado se reinicia con cambios sin aplicar, arranca con la última versión publicada.
+- **Volver a una versión anterior** publica una versión nueva con el contenido de la elegida. El borrador no cambia, así que lo que se deshizo vuelve a figurar como «sin aplicar».
+- Las automatizaciones no se editan en el panel, pero se conservan al publicar.
+
+### Cambios por SQL
+
+En un edge administrado, un cambio por SQL modifica el borrador: **queda pendiente hasta publicarlo desde el panel**. Reiniciar el edge no lo aplica.
+
+### Estados de aplicación
+
+| En el panel | Qué significa | Qué hacer |
+|---|---|---|
+| Al día | El edge informó la versión publicada | Nada |
+| Aplicando | La orden de reinicio está en curso | Esperar |
+| Esperando reinicio | Pasó 1 minuto y ningún supervisor recogió la orden. El edge sigue trabajando con la versión anterior | Reiniciar el agente en la PC |
+| Se aplicará cuando el edge encienda | El edge está apagado | Encenderlo: toma la versión al arrancar |
+| No aplicada | Se reinició y en 3 minutos no informó la versión nueva | Volver a la versión anterior y revisar el log del agente |
+
+### Clave de edición
+
+`CENTRAL_CONFIG_EDIT_KEY`, en el entorno del central, habilita la edición. Vacía o ausente, el panel es de solo lectura.
+
+- Debe tener **solo caracteres ASCII** (sin ñ ni acentos): viaja en un encabezado HTTP.
+- Es una sola clave **compartida**. El nombre que queda en el historial es el que cada persona escribe; no se comprueba.
+- Por HTTP viaja **sin cifrar**: quien vea el tráfico de la red puede leerla. No reutilice una contraseña de otro sistema.
+- Para cambiarla, modifique la variable y vuelva a crear el contenedor o proceso del central.

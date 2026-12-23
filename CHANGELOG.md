@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Sin publicar]
+
+### Agregado
+- Configuración de edges, conexiones, equipos y tags desde la web, con borrador, revisión antes de aplicar, historial de versiones y vuelta atrás.
+- `CENTRAL_CONFIG_EDIT_KEY`: clave para editar desde el panel. Vacía, el panel es de solo lectura.
+- El agente informa su versión y los drivers que tiene.
+
+### Cambiado
+- Un edge configurado desde el panel recibe su última versión publicada, no el catálogo en vivo. Los cambios por SQL en esos edges quedan pendientes hasta publicarlos.
+- `docker/db-seed.sh` no pisa los edges configurados desde el panel, salvo con `SEED_OVERWRITE_MANAGED=1`.
+
+### Despliegue
+- Orden: migración `0024`, central, web, agentes. Antes de volver a un central anterior, ver `docs/runbook-core-operations.md`, sección 7.2.
+
 ## [1.0.0] - 2026-02-26
 
 ### Added
