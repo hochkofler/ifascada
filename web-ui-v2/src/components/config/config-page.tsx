@@ -2,16 +2,24 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { configApi } from "@/lib/config-client";
 import type { EdgeSummary, EdgeTree } from "@/lib/config-schemas";
 import { ApplyStateBadge } from "./apply-state-badge";
 import { ConfigPanel, type PanelRequest } from "./config-panels";
 import { EdgeList, EdgeStatus } from "./edge-list";
 import { ActionButton, EdgeTreeView } from "./edge-tree";
+import { ReviewDialog } from "./review-dialog";
 import { treeKey, type NodeRef } from "./tree-lookup";
 import { UnlockDialog } from "./unlock-dialog";
+import { VersionsSheet } from "./versions-sheet";
 
 const CONFIG_POLL_MS = 5000;
+/** Más seguido mientras un edge aplica una versión. */
+const APPLYING_POLL_MS = 2000;
+
+const pollMs = (edges: (EdgeSummary | undefined)[]) =>
+  edges.some((edge) => edge?.apply_state === "applying") ? APPLYING_POLL_MS : CONFIG_POLL_MS;
 
 /** Destinos de los botones de edición. El que falte deja su botón deshabilitado con sesión. */
 export type ConfigActions = {
@@ -19,6 +27,8 @@ export type ConfigActions = {
   editEdge?: (edge: EdgeSummary) => void;
   addEquipment?: (edge: string) => void;
   review?: (edge: string) => void;
+  /** Con `offerPrevious`, propone de entrada volver a la versión anterior. */
+  versions?: (edge: string, offerPrevious: boolean) => void;
   edit?: (node: NodeRef) => void;
   /** Recibe el equipo al que se agrega. */
   addTag?: (device: NodeRef) => void;
@@ -38,7 +48,7 @@ export function ConfigPage({ selectedEdge, onSelectEdge, actions = {} }: ConfigP
   const edgesQuery = useQuery({
     queryKey: ["config", "edges"],
     queryFn: configApi.listEdges,
-    refetchInterval: CONFIG_POLL_MS,
+    refetchInterval: (query) => pollMs(query.state.data ?? []),
   });
   const edges = edgesQuery.data ?? [];
   // Sin edge en la URL se queda en el último que se mostró: si siguiera al primero de la lista,
@@ -50,7 +60,7 @@ export function ConfigPage({ selectedEdge, onSelectEdge, actions = {} }: ConfigP
     queryKey: treeKey(selected),
     queryFn: () => configApi.getTree(selected!),
     enabled: selected !== undefined,
-    refetchInterval: CONFIG_POLL_MS,
+    refetchInterval: (query) => pollMs([query.state.data?.edge]),
   });
   const tree = treeQuery.data;
   const nowMs = useMemo(
@@ -58,7 +68,7 @@ export function ConfigPage({ selectedEdge, onSelectEdge, actions = {} }: ConfigP
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [treeQuery.dataUpdatedAt]
   );
-  const { addEdge, editEdge, addEquipment, review, edit, addTag } = actions;
+  const { addEdge, editEdge, addEquipment, review, versions, edit, addTag } = actions;
 
   return (
     <div className="flex flex-col gap-4">
@@ -124,6 +134,26 @@ export function ConfigPage({ selectedEdge, onSelectEdge, actions = {} }: ConfigP
                   {t("config.actions.review")}
                 </ActionButton>
               )}
+              {tree.edge.published_version !== null && (
+                // Ver el historial es libre: la clave se pide recién al volver atrás.
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={!versions}
+                  onClick={() => versions?.(tree.edge.edge_code, false)}
+                >
+                  {t("config.actions.versions")}
+                </Button>
+              )}
+              {tree.edge.apply_state === "not_applied" && (
+                <ActionButton
+                  onLocked={onLocked}
+                  run={versions && (() => versions(tree.edge.edge_code, true))}
+                >
+                  {t("config.actions.rollbackPrevious")}
+                </ActionButton>
+              )}
               {tree.edge.apply_state === "not_applied" && (
                 <p className="w-full text-sm text-muted-foreground">
                   {tree.edge.reported_hash
@@ -153,6 +183,9 @@ export function ConfigWorkspace({ selectedEdge, onSelectEdge }: Omit<ConfigPageP
   const queryClient = useQueryClient();
   const [panel, setPanel] = useState<PanelRequest | null>(null);
   const [unlocking, setUnlocking] = useState(false);
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ edge: string; offerPrevious: boolean } | null>(null);
+  const onLocked = () => setUnlocking(true);
 
   /** Los botones salen del árbol en pantalla, así que siempre está en la caché. */
   function openWith(edge: string, request: (tree: EdgeTree) => PanelRequest) {
@@ -165,11 +198,15 @@ export function ConfigWorkspace({ selectedEdge, onSelectEdge }: Omit<ConfigPageP
     return [...new Set(edges.map((edge) => edge.site_code))];
   }
 
+  const editNode = (node: NodeRef) => openWith(node.edge, (tree) => ({ kind: "edit", tree, node }));
+
   const actions: ConfigActions = {
     addEdge: () => setPanel({ kind: "edge", sites: knownSites() }),
     editEdge: (edge) => setPanel({ kind: "edge", edge, sites: [] }),
     addEquipment: (edge) => openWith(edge, (tree) => ({ kind: "equipment", tree })),
-    edit: (node) => openWith(node.edge, (tree) => ({ kind: "edit", tree, node })),
+    edit: editNode,
+    review: setReviewing,
+    versions: (edge, offerPrevious) => setHistory({ edge, offerPrevious }),
     addTag: (node) => openWith(node.edge, (tree) => ({ kind: "tags", tree, node })),
   };
 
@@ -179,13 +216,27 @@ export function ConfigWorkspace({ selectedEdge, onSelectEdge }: Omit<ConfigPageP
       {panel && (
         <ConfigPanel
           request={panel}
-          onLocked={() => setUnlocking(true)}
+          onLocked={onLocked}
           onEdgeCreated={(edge) => {
             setPanel(null);
             onSelectEdge(edge);
           }}
           onClose={() => setPanel(null)}
         />
+      )}
+      {reviewing && (
+        <ReviewDialog
+          edge={reviewing}
+          onOpenIssue={(node) => {
+            setReviewing(null);
+            editNode(node);
+          }}
+          onLocked={onLocked}
+          onClose={() => setReviewing(null)}
+        />
+      )}
+      {history && (
+        <VersionsSheet {...history} onLocked={onLocked} onClose={() => setHistory(null)} />
       )}
       {/* Fuera del panel: se abre encima sin desmontar lo que se estaba escribiendo. */}
       <UnlockDialog open={unlocking} onOpenChange={setUnlocking} />

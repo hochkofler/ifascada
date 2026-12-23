@@ -17,13 +17,17 @@ export function FailureNotice({
   busy,
   onUnlock,
   onReload,
+  texts,
 }: {
   failure: unknown;
   /** El registro ya no está en el central. */
   gone?: boolean;
   busy: boolean;
   onUnlock: () => void;
-  onReload: () => void;
+  /** Sin recarga para las acciones que no editan un registro. */
+  onReload?: () => void;
+  /** Para lo que no es guardar un registro. */
+  texts?: { other: string; locked: string };
 }) {
   const { t } = useTranslation();
   const locked = useConfigSession((s) => s.key === null);
@@ -37,8 +41,9 @@ export function FailureNotice({
     if (gone) return t("config.form.failure.gone");
     // Lo que no es una respuesta del central no se muestra: puede citar la clave.
     if (!(failure instanceof ApiError)) return t("config.unlock.unreachable");
-    if (unauthorized) return t("config.form.failure.locked");
-    return t(TITLES[code ?? ""] ?? "config.form.failure.other");
+    if (unauthorized) return texts?.locked ?? t("config.form.failure.locked");
+    const known = TITLES[code ?? ""];
+    return known ? t(known) : (texts?.other ?? t("config.form.failure.other"));
   }
 
   return (

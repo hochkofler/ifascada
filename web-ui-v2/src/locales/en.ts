@@ -104,6 +104,72 @@ export const en = {
       addEdge: "Add edge",
       addTag: "Add tag",
       addTagTo: "Add tag to {{name}}",
+      versions: "Version history",
+      rollbackPrevious: "Go back to the previous version",
+    },
+    publish: {
+      restart:
+        "The edge will restart and all its connections will be interrupted for a few seconds.",
+      edgeOff: "The edge is powered off: it will take the change when it starts.",
+      comment: "Comment (optional)",
+    },
+    review: {
+      title: "Review and apply: {{name}}",
+      description: "Check what is going to change on the edge before applying it.",
+      count_one: "{{count}} change",
+      count_other: "{{count}} changes",
+      noChanges: "There are no changes to apply.",
+      before: "Before",
+      after: "After",
+      entity: {
+        connection: "Connection",
+        device: "Device",
+        tag: "Tag",
+        automation: "Automation",
+      },
+      kind: { added: "Added", changed: "Changed", removed: "Removed" },
+      fields: { enabled: "Enabled" },
+      issues: "Fix the following before applying:",
+      open: "Open",
+      openNamed: "Open {{code}}",
+      apply: "Apply",
+      retry: "Retry",
+      loadError: "Could not load the changes.",
+      draftChanged:
+        "The configuration changed while you were reviewing it. Check the changes again and press “Apply” to confirm.",
+      drivers: {
+        unknown_one:
+          "It cannot be checked that the agent of this edge has the driver {{drivers}}. Without it, the agent will not start with this configuration.",
+        unknown_other:
+          "It cannot be checked that the agent of this edge has the drivers {{drivers}}. Without them, the agent will not start with this configuration.",
+        confirm_one: "I confirm that the agent of this edge has the driver {{drivers}}.",
+        confirm_other: "I confirm that the agent of this edge has the drivers {{drivers}}.",
+        unsupported_one:
+          "The agent of this edge does not have the driver {{drivers}}. Update it before applying.",
+        unsupported_other:
+          "The agent of this edge does not have the drivers {{drivers}}. Update it before applying.",
+      },
+      failed: "Could not apply",
+      locked: "The edit key is no longer valid. What you typed is kept: unlock and apply again.",
+    },
+    versions: {
+      title: "Versions: {{name}}",
+      description: "What was published to this edge, newest first.",
+      name: "Version {{version}}",
+      current: "Current",
+      kind: {
+        baseline: "Initial configuration",
+        publish: "Publication",
+        rollback: "Went back to version {{version}}",
+      },
+      rollbackTo: "Go back to version {{version}}",
+      confirmTitle: "Go back to version {{version}}?",
+      confirmHelp:
+        "The content of version {{version}} will be published as a new version. The draft is kept: the differences will remain as unapplied changes.",
+      confirm: "Yes, go back",
+      loadError: "Could not load the version history.",
+      failed: "Could not go back to the version",
+      locked: "The edit key is no longer valid. What you typed is kept: unlock and try again.",
     },
     form: {
       draftNote: "What you save stays in the draft. The edge does not change until you apply it.",

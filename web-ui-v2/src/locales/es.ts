@@ -104,6 +104,73 @@ export const es = {
       addEdge: "Agregar edge",
       addTag: "Agregar tag",
       addTagTo: "Agregar tag a {{name}}",
+      versions: "Historial de versiones",
+      rollbackPrevious: "Volver a la versión anterior",
+    },
+    publish: {
+      restart: "Se reiniciará el edge y todas sus conexiones se interrumpirán unos segundos.",
+      edgeOff: "El edge está apagado: tomará el cambio cuando encienda.",
+      comment: "Comentario (opcional)",
+    },
+    review: {
+      title: "Revisar y aplicar: {{name}}",
+      description: "Revise lo que va a cambiar en el edge antes de aplicarlo.",
+      count_one: "{{count}} cambio",
+      count_other: "{{count}} cambios",
+      noChanges: "No hay cambios para aplicar.",
+      before: "Antes",
+      after: "Después",
+      entity: {
+        connection: "Conexión",
+        device: "Equipo",
+        tag: "Tag",
+        automation: "Automatización",
+      },
+      kind: { added: "Alta", changed: "Cambio", removed: "Baja" },
+      fields: { enabled: "Activado" },
+      issues: "Corrija lo siguiente antes de aplicar:",
+      open: "Abrir",
+      openNamed: "Abrir {{code}}",
+      apply: "Aplicar",
+      retry: "Reintentar",
+      loadError: "No se pudieron cargar los cambios.",
+      draftChanged:
+        "La configuración cambió mientras la revisaba. Revise de nuevo los cambios y pulse «Aplicar» para confirmar.",
+      drivers: {
+        unknown_one:
+          "No se puede comprobar que el agente de este edge tenga el driver {{drivers}}. Si no lo tiene, no podrá arrancar con esta configuración.",
+        unknown_other:
+          "No se puede comprobar que el agente de este edge tenga los drivers {{drivers}}. Si no los tiene, no podrá arrancar con esta configuración.",
+        confirm_one: "Confirmo que el agente de este edge tiene el driver {{drivers}}.",
+        confirm_other: "Confirmo que el agente de este edge tiene los drivers {{drivers}}.",
+        unsupported_one:
+          "El agente de este edge no tiene el driver {{drivers}}. Actualícelo antes de aplicar.",
+        unsupported_other:
+          "El agente de este edge no tiene los drivers {{drivers}}. Actualícelo antes de aplicar.",
+      },
+      failed: "No se pudo aplicar",
+      locked:
+        "La clave de edición ya no es válida. Lo que escribió se conserva: desbloquee y vuelva a aplicar.",
+    },
+    versions: {
+      title: "Versiones: {{name}}",
+      description: "Lo que se publicó en este edge, lo más nuevo primero.",
+      name: "Versión {{version}}",
+      current: "Vigente",
+      kind: {
+        baseline: "Configuración inicial",
+        publish: "Publicación",
+        rollback: "Vuelta a la versión {{version}}",
+      },
+      rollbackTo: "Volver a la versión {{version}}",
+      confirmTitle: "¿Volver a la versión {{version}}?",
+      confirmHelp:
+        "Se publicará el contenido de la versión {{version}} como una versión nueva. El borrador se conserva: las diferencias quedarán como cambios sin aplicar.",
+      confirm: "Sí, volver",
+      loadError: "No se pudo cargar el historial de versiones.",
+      failed: "No se pudo volver a la versión",
+      locked:
+        "La clave de edición ya no es válida. Lo que escribió se conserva: desbloquee y vuelva a intentar.",
     },
     form: {
       draftNote: "Lo que guarde queda en el borrador. El edge no cambia hasta que lo aplique.",
