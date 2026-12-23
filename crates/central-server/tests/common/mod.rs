@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use central_server::api::{run_api_server, ApiState, EdgeConfigSettings};
+use central_server::config::ConfigEditSettings;
 use central_server::edge_control::EdgeWaiters;
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -98,8 +99,9 @@ pub async fn wait_health(base: &str) {
     panic!("api health timeout");
 }
 
-/// Levanta la API contra la base de pruebas y devuelve su URL base.
-pub async fn spawn_api() -> String {
+/// Levanta la API contra la base de pruebas y devuelve su URL base. Sin `edit_key`, la edicion
+/// del catalogo queda deshabilitada.
+pub async fn spawn_api(edit_key: Option<&str>) -> String {
     let dsn = test_dsn().expect("disposable test database");
     let bind = format!("127.0.0.1:{}", free_port());
     let state = ApiState {
@@ -113,6 +115,10 @@ pub async fn spawn_api() -> String {
         mqtt_cmd: None,
         waiters: EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: ConfigEditSettings {
+            dsn: Some(dsn),
+            edit_key: edit_key.map(str::to_string),
+        },
     };
     let base = format!("http://{}", bind);
     tokio::spawn(async move {

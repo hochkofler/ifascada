@@ -134,6 +134,7 @@ async fn connections_current_returns_connection_domain_state() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;

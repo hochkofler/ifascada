@@ -50,7 +50,7 @@ pub async fn build_payload<C: GenericClient>(
         if !include_disabled && !connection_enabled {
             continue;
         }
-        if !is_supported_edge_driver(&driver_type) {
+        if canonical_driver(&driver_type).is_none() {
             info!(
                 "skipping runtime config connection '{}' with unsupported driver_type '{}'",
                 connection_code, driver_type
@@ -89,10 +89,7 @@ pub async fn build_payload<C: GenericClient>(
             let value_type: String = tr.get(4);
             let tag_meta: Value = tr.get(5);
 
-            let enabled = tag_meta
-                .get("enabled")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true);
+            let enabled = tag_enabled(&tag_meta);
             if !include_disabled && !enabled {
                 continue;
             }
@@ -165,11 +162,19 @@ pub async fn build_payload<C: GenericClient>(
     Ok(Some(payload.to_string()))
 }
 
-fn is_supported_edge_driver(driver_type: &str) -> bool {
-    matches!(
-        driver_type.trim().to_ascii_lowercase().as_str(),
-        "modbusrtu" | "modbustcp" | "s7" | "serialascii" | "simulator"
-    )
+/// El nombre con que el agente registra el driver, o `None` si no lo soporta.
+pub(super) fn canonical_driver(driver_type: &str) -> Option<&'static str> {
+    ["ModbusRTU", "ModbusTCP", "S7", "SerialAscii", "Simulator"]
+        .into_iter()
+        .find(|name| name.eq_ignore_ascii_case(driver_type.trim()))
+}
+
+/// Los tags guardan `enabled` en sus metadatos; sin la clave estan activos.
+pub(super) fn tag_enabled(metadata_json: &Value) -> bool {
+    metadata_json
+        .get("enabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
 }
 
 fn enrich_automation_with_tag_context(entry: &Value, tag_code: &str) -> Option<Value> {

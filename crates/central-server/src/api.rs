@@ -15,7 +15,9 @@ use rumqttc::{AsyncClient, QoS};
 use tokio::time::Duration;
 use tower_http::cors::{Any, CorsLayer};
 use tracing::{error, info, warn};
-use crate::config::{build_payload, latest_version, payload_hash, to_hex, PayloadMode};
+use crate::config::{
+    self, build_payload, latest_version, payload_hash, to_hex, ConfigEditSettings, PayloadMode,
+};
 use crate::edge_control::{wait_for_order, EdgeWaiters, PendingOrder};
 
 #[derive(Clone)]
@@ -27,6 +29,7 @@ pub struct ApiState {
     pub waiters: EdgeWaiters,
     /// How long a supervisor's long-poll is held before it is answered empty.
     pub control_wait: Duration,
+    pub config: ConfigEditSettings,
 }
 
 #[derive(Clone)]
@@ -340,7 +343,7 @@ struct SignedRuntimeConfigEnvelope {
     signature_hex: String,
 }
 
-fn default_edge_stale_after_secs() -> i64 {
+pub(crate) fn default_edge_stale_after_secs() -> i64 {
     std::env::var("CENTRAL_EDGE_STALE_AFTER_SECS_DEFAULT")
         .ok()
         .and_then(|v| v.parse::<i64>().ok())
@@ -384,6 +387,7 @@ pub async fn run_api_server(state: ApiState, bind: &str) -> Result<()> {
         .route("/api/edge/config/check", post(edge_config_check))
         .route("/api/edge/config/runtime", get(get_edge_runtime_config))
         .route("/api/stream/events", get(stream_events))
+        .merge(config::router())
         .layer(cors)
         .with_state(state);
 

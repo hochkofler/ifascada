@@ -1,5 +1,7 @@
 use super::{build_payload, payload_hash, PayloadMode};
 use chrono::{DateTime, Utc};
+use serde_json::Value;
+use std::collections::HashSet;
 use tokio_postgres::{GenericClient, Transaction};
 
 /// Payload de un edge sin conexiones: la version base no debe caer en el archivo de ejemplo.
@@ -44,6 +46,72 @@ pub async fn latest_version<C: GenericClient>(
         restart_request_id: row.get(6),
         created_at: row.get(7),
     }))
+}
+
+/// Codigos presentes en uno o mas payloads.
+#[derive(Debug, Clone, Default)]
+pub(super) struct PublishedCodes {
+    pub connections: HashSet<String>,
+    pub devices: HashSet<String>,
+    pub tags: HashSet<String>,
+}
+
+impl PublishedCodes {
+    fn add(&mut self, payload_json: &str) {
+        let payload: Value = serde_json::from_str(payload_json).unwrap_or_default();
+        let list = |v: &Value, key: &str| v[key].as_array().cloned().unwrap_or_default();
+        let text = |v: &Value| v.as_str().map(str::to_string);
+        for connection in list(&payload, "connections") {
+            self.connections.extend(text(&connection["id"]));
+            // Un equipo solo figura en el payload por sus tags o por su numero de esclavo.
+            if let Some(units) = connection["transport"]["device_unit_map"].as_object() {
+                self.devices.extend(units.keys().cloned());
+            }
+            for tag in list(&connection, "tags") {
+                self.tags.extend(text(&tag["id"]));
+                self.devices.extend(text(&tag["device_id"]));
+            }
+        }
+    }
+}
+
+pub(super) struct Publication {
+    /// Lo que contiene la version vigente.
+    pub current: PublishedCodes,
+    /// Lo que estuvo en alguna version.
+    pub ever: PublishedCodes,
+}
+
+/// Sin versiones, lo publicado es lo que el edge recibe hoy: el catalogo completo.
+pub(super) async fn published_codes<C: GenericClient>(
+    c: &C,
+    edge_id: i64,
+    edge_code: &str,
+) -> Result<Publication, tokio_postgres::Error> {
+    let sql = "SELECT payload_json FROM edge_config_versions
+               WHERE edge_id = $1 ORDER BY version DESC";
+    let mut payloads: Vec<String> = Vec::new();
+    let mut versions = c.query(sql, &[&edge_id]).await?;
+    if versions.is_empty() {
+        payloads.extend(build_payload(c, edge_code, PayloadMode::Legacy).await?);
+        // Si entretanto alguien hizo la primera edicion, ese payload ya es el borrador.
+        versions = c.query(sql, &[&edge_id]).await?;
+    }
+    if !versions.is_empty() {
+        payloads = versions.iter().map(|row| row.get(0)).collect();
+    }
+
+    let mut publication = Publication {
+        current: PublishedCodes::default(),
+        ever: PublishedCodes::default(),
+    };
+    if let Some(latest) = payloads.first() {
+        publication.current.add(latest);
+    }
+    for payload in &payloads {
+        publication.ever.add(payload);
+    }
+    Ok(publication)
 }
 
 /// Guarda la configuracion vigente como version 1 si el edge todavia no tiene ninguna.

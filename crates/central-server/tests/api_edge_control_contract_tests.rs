@@ -61,6 +61,7 @@ async fn start_server(client: Client, control_wait: Duration) -> String {
         mqtt_cmd: None,
         waiters: EdgeWaiters::new(),
         control_wait,
+        config: Default::default(),
     };
     let serve_bind = bind.clone();
     tokio::spawn(async move {

@@ -114,7 +114,7 @@ async fn sin_versiones_los_bytes_del_payload_son_los_de_siempre() {
     let seeded = seed_scale_edge(&db).await;
     let (edge, conn, device, tag) = (&seeded.edge, &seeded.conn, &seeded.device, &seeded.tag);
     let (m_conn, m_device, m_tag) = add_modbus(&db, edge, "rtu").await;
-    let base = spawn_api().await;
+    let base = spawn_api(None).await;
 
     let expected = r#"{"automations":[{"id":"conn-auto"},{"id":"tag-auto","trigger":{"tag_id":"<mtag>"}}],"connections":[{"driver_type":"SerialAscii","id":"<conn>","max_retries":null,"name":"<conn>","reconnect_delay_ms":1000,"tags":[{"device_id":"<dev>","enabled":true,"id":"<tag>","interval_ms":1000,"metadata_json":{"enabled":true,"update_mode":"on_message"},"name":"<tag>","source":"scale:compound","update_mode":"on_message","value_type":"string"}],"timeout_ms":1500,"transport":{"frame":{"max_len":128,"mode":"line","read_timeout_ms":30,"terminator":"\r"},"parser":{"regex":"^\\s*([+-])?\\s*(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)\\s*$","sign_group":1,"unit_group":3,"value_group":2},"read_timeout_ms":30,"serial":{"baud_rate":9600,"data_bits":8,"parity":"N","port":"COM7","stop_bits":1},"tag_map":{"<tag>":"scale:compound"}}},{"driver_type":"ModbusRTU","id":"<mconn>","max_retries":3,"name":"<mconn>","reconnect_delay_ms":1000,"tags":[{"device_id":"<mdev>","enabled":true,"id":"<mtag>","interval_ms":1000,"metadata_json":{"automations":[{"id":"tag-auto"}]},"name":"<mtag>","source":"hr:0:f32","update_mode":"polling","value_type":"float32"}],"timeout_ms":700,"transport":{"device_unit_map":{"<mdev>":5},"serial":{"baud_rate":9600,"data_bits":8,"parity":"N","port":"COM10","stop_bits":1}}}]}"#
         .replace("<conn>", conn)
@@ -133,7 +133,7 @@ async fn sin_versiones_el_payload_no_cambia() {
     let Some(db) = setup().await else { return };
     let seeded = seed_scale_edge(&db).await;
     disable_tag(&db, &seeded.tag).await;
-    let base = spawn_api().await;
+    let base = spawn_api(None).await;
 
     let legacy = build_payload(&db, &seeded.edge, PayloadMode::Legacy)
         .await
@@ -182,7 +182,7 @@ async fn con_version_publicada_ignora_el_borrador() {
     assert_eq!(version.payload_json, published);
     assert_eq!(version.config_hash, hash);
 
-    let base = spawn_api().await;
+    let base = spawn_api(None).await;
     let http = reqwest::Client::new();
     let enroll: Value = http
         .post(format!("{base}/api/edge/config/enroll"))
@@ -248,7 +248,7 @@ async fn base_de_edge_sin_conexiones() {
         .expect("latest")
         .expect("version");
     assert_eq!(version.payload_json, EMPTY_PAYLOAD);
-    let base = spawn_api().await;
+    let base = spawn_api(None).await;
     let runtime = runtime_config(&base, &edge).await;
     assert_eq!(runtime["payload_json"], json!(EMPTY_PAYLOAD));
     assert_eq!(runtime["config_hash"], json!(payload_hash(EMPTY_PAYLOAD)));

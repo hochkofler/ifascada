@@ -194,6 +194,7 @@ async fn devices_current_endpoint_contract() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;
@@ -586,6 +587,7 @@ async fn devices_current_last_seen_at_derives_from_tag_telemetry() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;
@@ -703,6 +705,7 @@ async fn devices_current_last_seen_at_is_null_without_tags() {
         mqtt_cmd: None,
         waiters: central_server::edge_control::EdgeWaiters::new(),
         control_wait: std::time::Duration::from_millis(50),
+        config: Default::default(),
     };
     let server = tokio::spawn(async move {
         let _ = run_api_server(state, &bind).await;
