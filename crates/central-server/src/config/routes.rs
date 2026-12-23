@@ -2,9 +2,10 @@
 //! solo se obtiene con la clave de edicion.
 
 use super::catalog::{
-    self, connect_writer, ConnectionPatch, DevicePatch, EdgePatch, EdgeTree, NewConnection,
-    NewDevice, NewEdge, NewTag, TagPatch, Written,
+    self, connect_writer, ConnectionPatch, DevicePatch, EdgePatch, NewConnection, NewDevice,
+    NewEdge, NewTag, TagPatch, Written,
 };
+use super::tree::{self, EdgeTree};
 use super::{ConfigError, ConfigReview, Operator};
 use crate::api::ApiState;
 use axum::extract::{FromRequest, Path, Query, Request, State};
@@ -83,7 +84,7 @@ async fn get_tree(
     State(state): State<ApiState>,
     Path(edge): Path<String>,
 ) -> Result<Json<EdgeTree>, ConfigError> {
-    Ok(Json(catalog::read_tree(&state.client, &edge).await?))
+    Ok(Json(tree::read_tree(&state.client, &edge).await?))
 }
 
 async fn get_review(
@@ -91,7 +92,7 @@ async fn get_review(
     Path(edge): Path<String>,
 ) -> Result<Json<ConfigReview>, ConfigError> {
     let mut client = connect_writer(&state).await?;
-    Ok(Json(catalog::read_review(&mut client, &edge).await?))
+    Ok(Json(tree::read_review(&mut client, &edge).await?))
 }
 
 async fn create_edge(

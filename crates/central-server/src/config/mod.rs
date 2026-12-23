@@ -7,6 +7,7 @@ mod error;
 mod payload;
 mod review;
 mod routes;
+mod tree;
 mod validate;
 mod versions;
 
