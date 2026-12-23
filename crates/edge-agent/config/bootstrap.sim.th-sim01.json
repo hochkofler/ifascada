@@ -1,0 +1,227 @@
+{
+  "connections": [
+    {
+      "id": "SIM-TH",
+      "name": "Termohigrometros simulados",
+      "driver_type": "Simulator",
+      "timeout_ms": 1500,
+      "reconnect_delay_ms": 1000,
+      "max_retries": null,
+      "transport": {
+        "tag_ids": [],
+        "profiles": {
+          "tag_th_sim01_temp": {
+            "base": 23.5,
+            "amplitude": 1.2,
+            "period_s": 900,
+            "noise": 0.15,
+            "decimals": 1
+          },
+          "tag_th_sim01_hr": {
+            "base": 55.0,
+            "amplitude": 4.0,
+            "period_s": 1200,
+            "noise": 0.5,
+            "decimals": 1
+          },
+          "tag_th_sim01_vis": {
+            "constant": 1
+          },
+          "tag_th_sim01_estado": {
+            "constant": 1
+          },
+          "tag_th_sim01_alm": {
+            "constant": 0
+          },
+          "tag_th_sim02_temp": {
+            "base": 25.0,
+            "amplitude": 0.8,
+            "period_s": 700,
+            "phase_s": 200,
+            "noise": 0.1,
+            "decimals": 1
+          },
+          "tag_th_sim02_hr": {
+            "base": 62.0,
+            "amplitude": 3.0,
+            "period_s": 1000,
+            "phase_s": 300,
+            "noise": 0.4,
+            "decimals": 1
+          },
+          "tag_th_sim02_vis": {
+            "constant": 1
+          },
+          "tag_th_sim02_estado": {
+            "constant": 1
+          },
+          "tag_th_sim02_alm": {
+            "constant": 0
+          },
+          "tag_th_sim03_temp": {
+            "base": 21.0,
+            "amplitude": 1.5,
+            "period_s": 1100,
+            "phase_s": 500,
+            "noise": 0.2,
+            "decimals": 1
+          },
+          "tag_th_sim03_hr": {
+            "base": 48.0,
+            "amplitude": 5.0,
+            "period_s": 1500,
+            "phase_s": 600,
+            "noise": 0.6,
+            "decimals": 1
+          },
+          "tag_th_sim03_vis": {
+            "constant": 1
+          },
+          "tag_th_sim03_estado": {
+            "constant": 1
+          },
+          "tag_th_sim03_alm": {
+            "constant": 0
+          }
+        }
+      },
+      "tags": [
+        {
+          "id": "tag_th_sim01_temp",
+          "name": "SIM-01 Temperatura",
+          "device_id": "TH-SIM-01",
+          "source": "sim:tag_th_sim01_temp",
+          "value_type": "float",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim01_hr",
+          "name": "SIM-01 Humedad relativa",
+          "device_id": "TH-SIM-01",
+          "source": "sim:tag_th_sim01_hr",
+          "value_type": "float",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim01_vis",
+          "name": "SIM-01 Comunicacion (VIS)",
+          "device_id": "TH-SIM-01",
+          "source": "sim:tag_th_sim01_vis",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim01_estado",
+          "name": "SIM-01 Estado (0-5)",
+          "device_id": "TH-SIM-01",
+          "source": "sim:tag_th_sim01_estado",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim01_alm",
+          "name": "SIM-01 Alarmas (bits)",
+          "device_id": "TH-SIM-01",
+          "source": "sim:tag_th_sim01_alm",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim02_temp",
+          "name": "SIM-02 Temperatura",
+          "device_id": "TH-SIM-02",
+          "source": "sim:tag_th_sim02_temp",
+          "value_type": "float",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim02_hr",
+          "name": "SIM-02 Humedad relativa",
+          "device_id": "TH-SIM-02",
+          "source": "sim:tag_th_sim02_hr",
+          "value_type": "float",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim02_vis",
+          "name": "SIM-02 Comunicacion (VIS)",
+          "device_id": "TH-SIM-02",
+          "source": "sim:tag_th_sim02_vis",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim02_estado",
+          "name": "SIM-02 Estado (0-5)",
+          "device_id": "TH-SIM-02",
+          "source": "sim:tag_th_sim02_estado",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim02_alm",
+          "name": "SIM-02 Alarmas (bits)",
+          "device_id": "TH-SIM-02",
+          "source": "sim:tag_th_sim02_alm",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim03_temp",
+          "name": "SIM-03 Temperatura",
+          "device_id": "TH-SIM-03",
+          "source": "sim:tag_th_sim03_temp",
+          "value_type": "float",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim03_hr",
+          "name": "SIM-03 Humedad relativa",
+          "device_id": "TH-SIM-03",
+          "source": "sim:tag_th_sim03_hr",
+          "value_type": "float",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim03_vis",
+          "name": "SIM-03 Comunicacion (VIS)",
+          "device_id": "TH-SIM-03",
+          "source": "sim:tag_th_sim03_vis",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim03_estado",
+          "name": "SIM-03 Estado (0-5)",
+          "device_id": "TH-SIM-03",
+          "source": "sim:tag_th_sim03_estado",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        },
+        {
+          "id": "tag_th_sim03_alm",
+          "name": "SIM-03 Alarmas (bits)",
+          "device_id": "TH-SIM-03",
+          "source": "sim:tag_th_sim03_alm",
+          "value_type": "integer",
+          "update_mode": "polling",
+          "interval_ms": 5000
+        }
+      ]
+    }
+  ]
+}
