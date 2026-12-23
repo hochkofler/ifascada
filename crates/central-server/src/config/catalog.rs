@@ -1,6 +1,7 @@
 //! El catalogo (borrador) de un edge: el arbol que muestra el panel y sus escrituras.
 
 use super::payload::{canonical_driver, tag_enabled};
+use super::review::{review_draft, ConfigReview};
 use super::versions::{ensure_baseline, published_codes, PublishedCodes};
 use super::ConfigError;
 use crate::api::{connect_read_client, default_edge_stale_after_secs, ApiState};
@@ -10,7 +11,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use tokio_postgres::{Client, GenericClient, Row, Transaction};
+use tokio_postgres::{Client, GenericClient, IsolationLevel, Row, Transaction};
 use tracing::error;
 
 /// Serializa las altas de `tag_code` y `edge_code`: son unicos en todo el central, pero la base
@@ -83,6 +84,18 @@ struct TagNode {
     value: Option<Value>,
     quality: Option<String>,
     ts: Option<DateTime<Utc>>,
+}
+
+/// Que se publicaria ahora y que lo impide. No escribe: ni siquiera la version base.
+pub async fn read_review(c: &mut Client, edge_code: &str) -> Result<ConfigReview, ConfigError> {
+    let tx = c
+        .build_transaction()
+        .isolation_level(IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
+        .await?;
+    let edge = find_edge(&tx, edge_code, "").await?;
+    review_draft(&tx, edge.id, edge_code).await
 }
 
 pub async fn read_tree(c: &Client, edge_code: &str) -> Result<EdgeTree, ConfigError> {
@@ -196,8 +209,8 @@ pub async fn read_tree(c: &Client, edge_code: &str) -> Result<EdgeTree, ConfigEr
     })
 }
 
-struct EdgeRow {
-    id: i64,
+pub(super) struct EdgeRow {
+    pub(super) id: i64,
     site_code: String,
     name: String,
     revision: String,
@@ -205,7 +218,7 @@ struct EdgeRow {
 
 /// El catalogo se consulta por `edge_code` solo: si dos sitios lo comparten no se puede saber de
 /// cual se habla, y leer o publicar mezclaria los dos.
-async fn find_edge<C: GenericClient>(
+pub(super) async fn find_edge<C: GenericClient>(
     c: &C,
     edge_code: &str,
     lock: &str,
@@ -472,12 +485,12 @@ fn change_metadata(
 // ---------------------------------------------------------------------------
 // Escrituras
 
-/// Conexion propia para una escritura: el cliente compartido de `ApiState` no admite
+/// Conexion propia para una escritura o una revision: el cliente compartido de `ApiState` no admite
 /// transacciones.
 pub async fn connect_writer(state: &ApiState) -> Result<Client, ConfigError> {
     let dsn = state.config.dsn.as_deref().ok_or_else(ConfigError::internal)?;
     connect_read_client(dsn).await.map_err(|e| {
-        error!("config: could not open a write connection: {}", e);
+        error!("config: could not open a dedicated connection: {}", e);
         ConfigError::internal()
     })
 }

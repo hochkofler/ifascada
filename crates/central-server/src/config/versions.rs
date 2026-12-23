@@ -6,7 +6,7 @@ use tokio_postgres::{GenericClient, Transaction};
 use tracing::error;
 
 /// Payload de un edge sin conexiones: la version base no debe caer en el archivo de ejemplo.
-const EMPTY_PAYLOAD: &str = r#"{"automations":[],"connections":[]}"#;
+pub(super) const EMPTY_PAYLOAD: &str = r#"{"automations":[],"connections":[]}"#;
 
 #[derive(Debug, Clone)]
 pub struct ConfigVersion {

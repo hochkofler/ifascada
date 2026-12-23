@@ -3,6 +3,7 @@ WORKDIR /app
 ENV CARGO_TARGET_DIR=/app/target
 
 COPY crates/domain ./crates/domain
+COPY crates/driver-config ./crates/driver-config
 COPY crates/central-server ./crates/central-server
 COPY Cargo.lock ./crates/central-server/Cargo.lock
 

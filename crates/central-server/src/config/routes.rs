@@ -5,7 +5,7 @@ use super::catalog::{
     self, connect_writer, ConnectionPatch, DevicePatch, EdgePatch, EdgeTree, NewConnection,
     NewDevice, NewEdge, NewTag, TagPatch, Written,
 };
-use super::{ConfigError, Operator};
+use super::{ConfigError, ConfigReview, Operator};
 use crate::api::ApiState;
 use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::StatusCode;
@@ -24,6 +24,7 @@ pub fn router() -> Router<ApiState> {
         .route("/api/config/session", post(check_session))
         .route("/api/config/edges", post(create_edge))
         .route("/api/config/edges/:edge", get(get_tree).patch(update_edge))
+        .route("/api/config/edges/:edge/review", get(get_review))
         .route("/api/config/edges/:edge/connections", post(create_connection))
         .route(
             "/api/config/edges/:edge/connections/:code",
@@ -83,6 +84,14 @@ async fn get_tree(
     Path(edge): Path<String>,
 ) -> Result<Json<EdgeTree>, ConfigError> {
     Ok(Json(catalog::read_tree(&state.client, &edge).await?))
+}
+
+async fn get_review(
+    State(state): State<ApiState>,
+    Path(edge): Path<String>,
+) -> Result<Json<ConfigReview>, ConfigError> {
+    let mut client = connect_writer(&state).await?;
+    Ok(Json(catalog::read_review(&mut client, &edge).await?))
 }
 
 async fn create_edge(
