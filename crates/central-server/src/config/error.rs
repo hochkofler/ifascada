@@ -69,6 +69,14 @@ impl From<tokio_postgres::Error> for ConfigError {
                 "No se puede borrar porque tiene elementos o historial asociados. Desactívelo en su lugar.",
             );
         }
+        // Vencio lock_timeout o statement_timeout: ver `begin_transaction`.
+        if *state == SqlState::LOCK_NOT_AVAILABLE || *state == SqlState::QUERY_CANCELED {
+            return Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "busy",
+                "Otra operación está usando esta configuración y el cambio no se guardó. Espere unos segundos e intente de nuevo.",
+            );
+        }
         // Clase 22: el valor no es representable en la base (por ejemplo, un caracter nulo).
         if state.code().starts_with("22") {
             return Self::unprocessable(

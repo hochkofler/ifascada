@@ -5,7 +5,8 @@ use central_server::messages::ConnectionStateMessage;
 use central_server::persistence::postgres::PostgresCentralPersistence;
 use central_server::persistence::CentralPersistence;
 use common::{
-    connect_pg, nonce, run_migrations, seed_edge, seed_scale_edge, spawn_api, test_dsn, SeededEdge,
+    connect_pg, migration_sql, nonce, run_migrations, seed_edge, seed_scale_edge, spawn_api,
+    test_dsn, SeededEdge,
 };
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -532,6 +533,80 @@ async fn revision_se_comprueba_bajo_el_bloqueo() {
     assert_eq!(conn_of(&api.tree(&s.edge).await)["name"], "primero");
 }
 
+/// Una edicion detenida por el bloqueo de otra sesion no frena la telemetria (sus claves foraneas
+/// consultan el edge y el tag bloqueados) y se rinde sola.
+#[tokio::test]
+async fn edicion_bloqueada_responde_busy_sin_frenar_la_telemetria() {
+    let Some(mut db) = setup().await else { return };
+    db.batch_execute(&migration_sql("0002_timescale_historian.sql"))
+        .await
+        .expect("historian");
+    let s = seed_scale_edge(&db).await;
+    db.execute(
+        "INSERT INTO devices(edge_id,connection_id,device_code,name,driver_type)
+         SELECT edge_id,connection_id,'D2','D2',driver_type FROM devices WHERE device_code=$1",
+        &[&s.device],
+    )
+    .await
+    .expect("second device");
+    let api = Api::spawn().await;
+    let before = api.tree(&s.edge).await;
+    let revision = conn_of(&before)["devices"][0]["tags"][0]["revision"].clone();
+
+    let ingest = connect_pg(&test_dsn().unwrap()).await;
+    ingest.batch_execute("SET lock_timeout = '1s'").await.expect("timeout");
+    let holder = db.transaction().await.expect("begin");
+    let pid: i32 = holder.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    holder
+        .execute(
+            "SELECT 1 FROM devices d JOIN edges e ON e.id = d.edge_id
+             WHERE e.edge_code = $1 AND d.device_code = 'D2' FOR UPDATE OF d",
+            &[&s.edge],
+        )
+        .await
+        .expect("hold D2");
+
+    // El PATCH ya tiene el edge y el tag cuando se detiene en el equipo de destino.
+    let (_, _, tag) = paths(&s);
+    let patch = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        api.write(Method::PATCH, &tag, json!({"revision": revision, "device_code": "D2"})),
+    );
+    let insert_while_blocked = async {
+        for _ in 0..200 {
+            let waiting: bool = ingest
+                .query_one(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
+                    &[&pid],
+                )
+                .await
+                .expect("activity")
+                .get(0);
+            if waiting {
+                return ingest
+                    .execute(
+                        "INSERT INTO telemetry_samples(ts,site_id,edge_id,tag_id,quality_status,source)
+                         SELECT now(),e.site_id,e.id,t.id,'Good','test'
+                         FROM tags t JOIN devices d ON d.id=t.device_id JOIN edges e ON e.id=d.edge_id
+                         WHERE t.tag_code=$1",
+                        &[&s.tag],
+                    )
+                    .await;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("the PATCH never waited for the held row");
+    };
+    let (got, inserted) = tokio::join!(patch, insert_while_blocked);
+
+    assert_eq!(inserted.expect("telemetry must not wait for an edit"), 1);
+    assert_error(got.expect("the PATCH must give up on its own"), 503, "busy");
+    holder.rollback().await.expect("release");
+    assert_eq!(api.tree(&s.edge).await["connections"], before["connections"]);
+    assert_eq!(count(&db, "edge_config_versions", &s.edge).await, 0);
+    assert!(audit(&db, &s.edge).await.is_empty());
+}
+
 /// El estado que informa el edge no es un cambio de configuracion: no debe vencer la revision.
 #[tokio::test]
 async fn el_estado_de_la_conexion_no_cambia_la_revision() {
@@ -657,6 +732,42 @@ async fn borrar_publicado() {
     }
     let got = api.write(Method::DELETE, &tag, Value::Null).await;
     assert_error(got, 422, "invalid_request");
+    // Todo sigue en su lugar y sin tocar.
+    assert_eq!(api.tree(&s.edge).await, tree);
+}
+
+/// Una version ilegible no puede contar como vacia: permitiria borrar algo ya publicado.
+#[tokio::test]
+async fn version_ilegible_impide_borrar() {
+    let Some(db) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    let api = Api::spawn().await;
+    let path = format!("/edges/{}/connections", s.edge);
+    let body = json!({"code": "TMP", "name": "t", "driver_type": "S7", "metadata_json": {}});
+    let (status, created) = api.write(Method::POST, &path, body).await;
+    assert_eq!(status, 201, "{created}");
+    let url = format!("{path}/TMP?revision={}", created["revision"].as_str().unwrap());
+
+    for (version, payload) in [(2, "esto no es json"), (3, "{}")] {
+        db.execute(
+            "INSERT INTO edge_config_versions(edge_id,version,kind,payload_json,config_hash,author)
+             SELECT id,$2,'publish',$3,'x','Ana' FROM edges WHERE edge_code=$1",
+            &[&s.edge, &version, &payload],
+        )
+        .await
+        .expect("unreadable version");
+        let got = api.write(Method::DELETE, &url, Value::Null).await;
+        assert_error(got, 500, "internal");
+        db.execute(
+            "DELETE FROM edge_config_versions v USING edges e
+             WHERE e.id = v.edge_id AND e.edge_code = $1 AND v.version = $2",
+            &[&s.edge, &version],
+        )
+        .await
+        .expect("clean up");
+    }
+    // La fila sobrevivio: con las versiones legibles el borrado procede.
+    assert_eq!(api.write(Method::DELETE, &url, Value::Null).await.0, 200);
 }
 
 #[tokio::test]

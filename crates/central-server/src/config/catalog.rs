@@ -414,7 +414,7 @@ fn valid_canonical(canonical: Option<String>) -> Result<String, ConfigError> {
         .ok_or_else(|| {
             ConfigError::unprocessable(
                 "invalid_canonical",
-                "El código canónico debe tener seis partes separadas por puntos (SITIO.AREA.UNIDAD.EQUIPO.SEÑAL.ATRIBUTO), en mayúsculas, con letras sin acento, números o guion bajo.",
+                "El código canónico debe tener seis partes separadas por puntos (SITIO.AREA.UNIDAD.EQUIPO.SEÑAL.ATRIBUTO), en mayúsculas, con letras sin acento, números o guion bajo. Largo de cada parte: sitio, área y unidad, de 2 a 12 caracteres; equipo, de 2 a 16; señal y atributo, de 2 a 8.",
             )
         })
 }
@@ -482,6 +482,18 @@ pub async fn connect_writer(state: &ApiState) -> Result<Client, ConfigError> {
     })
 }
 
+/// Los limites evitan que una edicion quede esperando, y reteniendo bloqueos, detras de otra
+/// sesion.
+///
+/// Las filas se bloquean con `FOR NO KEY UPDATE`: serializa a los editores entre si, pero no
+/// frena a la ingesta, cuyas claves foraneas toman `FOR KEY SHARE` sobre edges, equipos y tags.
+async fn begin_transaction(client: &mut Client) -> Result<Transaction<'_>, ConfigError> {
+    let tx = client.transaction().await?;
+    tx.batch_execute("SET LOCAL lock_timeout = '3s'; SET LOCAL statement_timeout = '15s'")
+        .await?;
+    Ok(tx)
+}
+
 /// Una escritura en curso, con el edge bloqueado y su version base asegurada. Si no llega a
 /// `finish`, la transaccion se deshace completa.
 struct Edit<'a> {
@@ -497,8 +509,8 @@ impl<'a> Edit<'a> {
         edge_code: &'a str,
         operator: &'a str,
     ) -> Result<Self, ConfigError> {
-        let tx = client.transaction().await?;
-        let edge = find_edge(&tx, edge_code, "FOR UPDATE OF e").await?;
+        let tx = begin_transaction(client).await?;
+        let edge = find_edge(&tx, edge_code, "FOR NO KEY UPDATE OF e").await?;
         ensure_baseline(&tx, edge.id, edge_code, operator).await?;
         Ok(Self {
             tx,
@@ -534,7 +546,7 @@ impl<'a> Edit<'a> {
             .query_opt(
                 "SELECT id, xmin::text, name, driver_type, enabled, metadata_json
                  FROM connections WHERE edge_id = $1 AND connection_code = $2
-                 FOR UPDATE",
+                 FOR NO KEY UPDATE",
                 &[&self.edge.id, &code],
             )
             .await?
@@ -558,7 +570,7 @@ impl<'a> Edit<'a> {
                  FROM devices d
                  LEFT JOIN connections c ON c.id = d.connection_id AND c.edge_id = d.edge_id
                  WHERE d.edge_id = $1 AND d.device_code = $2
-                 FOR UPDATE OF d",
+                 FOR NO KEY UPDATE OF d",
                 &[&self.edge.id, &code],
             )
             .await?
@@ -586,7 +598,7 @@ impl<'a> Edit<'a> {
                  JOIN devices d ON d.id = t.device_id
                  LEFT JOIN connections c ON c.id = d.connection_id AND c.edge_id = d.edge_id
                  WHERE d.edge_id = $1 AND t.tag_code = $2
-                 FOR UPDATE OF t",
+                 FOR NO KEY UPDATE OF t",
                 &[&self.edge.id, &code],
             )
             .await?;
@@ -738,7 +750,7 @@ pub async fn create_edge(
 ) -> Result<Written, ConfigError> {
     let code = valid_code(&new.edge_code)?;
     let name = valid_name(&new.name)?;
-    let tx = client.transaction().await?;
+    let tx = begin_transaction(client).await?;
     check_unique_code(
         &tx,
         "SELECT EXISTS (SELECT 1 FROM edges WHERE edge_code = $1)",

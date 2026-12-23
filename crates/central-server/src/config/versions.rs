@@ -1,8 +1,9 @@
-use super::{build_payload, payload_hash, PayloadMode};
+use super::{build_payload, payload_hash, ConfigError, PayloadMode};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::HashSet;
 use tokio_postgres::{GenericClient, Transaction};
+use tracing::error;
 
 /// Payload de un edge sin conexiones: la version base no debe caer en el archivo de ejemplo.
 const EMPTY_PAYLOAD: &str = r#"{"automations":[],"connections":[]}"#;
@@ -57,21 +58,23 @@ pub(super) struct PublishedCodes {
 }
 
 impl PublishedCodes {
-    fn add(&mut self, payload_json: &str) {
-        let payload: Value = serde_json::from_str(payload_json).unwrap_or_default();
+    /// `None` si el payload no se entiende: contarlo como vacio permitiria borrar lo publicado.
+    fn add(&mut self, payload_json: &str) -> Option<()> {
+        let payload: Value = serde_json::from_str(payload_json).ok()?;
         let list = |v: &Value, key: &str| v[key].as_array().cloned().unwrap_or_default();
         let text = |v: &Value| v.as_str().map(str::to_string);
-        for connection in list(&payload, "connections") {
+        for connection in payload["connections"].as_array()? {
             self.connections.extend(text(&connection["id"]));
             // Un equipo solo figura en el payload por sus tags o por su numero de esclavo.
             if let Some(units) = connection["transport"]["device_unit_map"].as_object() {
                 self.devices.extend(units.keys().cloned());
             }
-            for tag in list(&connection, "tags") {
+            for tag in list(connection, "tags") {
                 self.tags.extend(text(&tag["id"]));
                 self.devices.extend(text(&tag["device_id"]));
             }
         }
+        Some(())
     }
 }
 
@@ -87,29 +90,35 @@ pub(super) async fn published_codes<C: GenericClient>(
     c: &C,
     edge_id: i64,
     edge_code: &str,
-) -> Result<Publication, tokio_postgres::Error> {
-    let sql = "SELECT payload_json FROM edge_config_versions
+) -> Result<Publication, ConfigError> {
+    let sql = "SELECT version, payload_json FROM edge_config_versions
                WHERE edge_id = $1 ORDER BY version DESC";
-    let mut payloads: Vec<String> = Vec::new();
+    // Con su version; `None` es el payload de un edge que todavia no tiene ninguna.
+    let mut payloads: Vec<(Option<i32>, String)> = Vec::new();
     let mut versions = c.query(sql, &[&edge_id]).await?;
     if versions.is_empty() {
-        payloads.extend(build_payload(c, edge_code, PayloadMode::Legacy).await?);
+        let legacy = build_payload(c, edge_code, PayloadMode::Legacy).await?;
+        payloads.extend(legacy.map(|payload| (None, payload)));
         // Si entretanto alguien hizo la primera edicion, ese payload ya es el borrador.
         versions = c.query(sql, &[&edge_id]).await?;
     }
     if !versions.is_empty() {
-        payloads = versions.iter().map(|row| row.get(0)).collect();
+        payloads = versions.iter().map(|row| (Some(row.get(0)), row.get(1))).collect();
     }
 
     let mut publication = Publication {
         current: PublishedCodes::default(),
         ever: PublishedCodes::default(),
     };
-    if let Some(latest) = payloads.first() {
-        publication.current.add(latest);
-    }
-    for payload in &payloads {
-        publication.ever.add(payload);
+    for (i, (version, payload)) in payloads.iter().enumerate() {
+        // La primera es la vigente.
+        if i == 0 {
+            publication.current.add(payload);
+        }
+        publication.ever.add(payload).ok_or_else(|| {
+            error!("config: unreadable payload, edge={} version={:?}", edge_code, version);
+            ConfigError::internal()
+        })?;
     }
     Ok(publication)
 }
