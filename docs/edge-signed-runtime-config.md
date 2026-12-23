@@ -150,7 +150,7 @@ La pantalla **Configuración → Equipos** de la web guarda los cambios en un bo
 | Borrador | `edges`, `connections`, `devices`, `tags` | El panel |
 | Versión publicada | `edge_config_versions` | El edge, al arrancar y en cada `config/check` |
 
-- Un edge pasa a estar **administrado** con el primer cambio hecho desde el panel. En ese momento el central guarda como versión 1 (`baseline`) lo que el edge venía recibiendo.
+- Un edge pasa a estar **administrado** con el primer cambio hecho desde el panel. En ese momento el central guarda como versión 1 (`baseline`) el catálogo tal como estaba justo antes de ese cambio. Puede incluir cambios por SQL que el edge todavía no cargó, así que no siempre es lo que el edge está usando.
 - Un edge sin versiones sigue como antes: recibe el catálogo en vivo.
 - Si un edge administrado se reinicia con cambios sin aplicar, arranca con la última versión publicada.
 - **Volver a una versión anterior** publica una versión nueva con el contenido de la elegida. El borrador no cambia, así que lo que se deshizo vuelve a figurar como «sin aplicar».

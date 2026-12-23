@@ -178,14 +178,53 @@ Cómo funcionan el borrador, las versiones, los estados y la clave: `docs/edge-s
 
 ### 7.1 Orden de despliegue
 
-1. **Migración** `crates/central-server/migrations/0024_config_publishing.sql` en la base. Se puede repetir sin daño.
-2. **Central**, con `CENTRAL_CONFIG_EDIT_KEY` definida.
-3. **Web**.
-4. **Agentes**, de a uno. Un agente anterior sigue funcionando, pero no informa qué drivers tiene: al publicar un driver nuevo para ese edge, el panel pide confirmar que lo tiene.
+1. **Migración** `crates/central-server/migrations/0024_config_publishing.sql` en la base. Se puede repetir sin daño. Aplíquela a mano **antes de subir el tag** `central-v*`: el despliegue por tag (`.github/workflows/central-server.yml`) y `scripts/deploy-central.ps1 -SkipSeed` no aplican migraciones.
+2. **Clave** `CENTRAL_CONFIG_EDIT_KEY` en el host del central. El despliegue por tag solo cambia la imagen: agregue la clave al `.env` y, en el `docker-compose` de ese host, la línea `CENTRAL_CONFIG_EDIT_KEY: ${CENTRAL_CONFIG_EDIT_KEY:-}` en `environment` de `central-server`. Sin ella el panel queda de solo lectura.
+3. **Central**.
+4. **Web**.
+5. **Agentes**, de a uno. Un agente anterior sigue funcionando, pero no informa qué drivers tiene: al publicar un driver nuevo para ese edge, el panel pide confirmar que lo tiene.
 
-### 7.2 No volver a un central anterior sin revisar los borradores
+### 7.2 Volver a un central anterior
 
-Un central anterior no conoce las versiones publicadas y entrega el catálogo en vivo. Los edges administrados **recibirían el borrador, con los cambios sin aplicar incluidos**. Antes de volver atrás, publique o deshaga los cambios pendientes de cada edge.
+**No lo haga si algo debe seguir apagado.** Un central anterior no conoce las versiones publicadas ni lo desactivado, y entrega el catálogo en vivo. En los edges administrados:
+
+- **Lo desactivado vuelve, aunque ya se haya publicado así.** Las conexiones y los equipos desactivados se activan de nuevo, y los tags desactivados se envían otra vez.
+- **Los cambios sin aplicar también se envían.**
+- **Un edge sin conexiones recibe el archivo de ejemplo** (`CENTRAL_EDGE_RUNTIME_CONFIG_PATH`) en vez de una configuración vacía.
+- **El efecto puede verse días después.** Los agentes descargan el cambio en su control periódico y lo cargan en el siguiente reinicio, sea cual sea el motivo. Que todo siga igual tras volver atrás no prueba nada.
+
+Antes de volver atrás:
+
+1. Liste lo que se reactivaría y los edges sin conexiones:
+
+```sql
+WITH administrados AS (
+  SELECT id, edge_code FROM edges e
+  WHERE EXISTS (SELECT 1 FROM edge_config_versions v WHERE v.edge_id = e.id)
+)
+SELECT a.edge_code, 'conexión' AS tipo, c.connection_code AS codigo, c.name AS nombre
+FROM administrados a JOIN connections c ON c.edge_id = a.id
+WHERE NOT c.enabled
+UNION ALL
+SELECT a.edge_code, 'equipo', d.device_code, d.name
+FROM administrados a JOIN connections c ON c.edge_id = a.id
+JOIN devices d ON d.connection_id = c.id
+WHERE NOT d.enabled
+UNION ALL
+SELECT a.edge_code, 'tag', t.tag_code, t.name
+FROM administrados a JOIN connections c ON c.edge_id = a.id
+JOIN devices d ON d.connection_id = c.id
+JOIN tags t ON t.device_id = d.id
+WHERE t.metadata_json->'enabled' = 'false'::jsonb
+UNION ALL
+SELECT a.edge_code, 'edge sin conexiones', a.edge_code, NULL
+FROM administrados a
+WHERE NOT EXISTS (SELECT 1 FROM connections c WHERE c.edge_id = a.id)
+ORDER BY 1, 2, 3;
+```
+
+2. Si algo de la lista debe seguir apagado, o hay un edge sin conexiones, no vuelva atrás el central: corrija hacia adelante.
+3. En el panel, publique o deshaga los cambios sin aplicar de cada edge.
 
 ### 7.3 «No aplicada» después de publicar
 
