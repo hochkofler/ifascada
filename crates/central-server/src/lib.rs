@@ -1,4 +1,5 @@
 pub mod api;
+pub mod diagrams;
 pub mod edge_control;
 pub mod ingestion;
 pub mod messages;

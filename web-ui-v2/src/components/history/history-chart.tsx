@@ -38,11 +38,14 @@ export function HistoryChart({
   series,
   loading,
   error,
+  hint,
 }: {
   columns: CompareColumn[];
   series: TagSeries[];
   loading: boolean;
   error: boolean;
+  /** Texto bajo el grafico. Por defecto, el del Historico. */
+  hint?: string;
 }) {
   const { t } = useTranslation();
   const { ref, width } = useWidth();
@@ -70,7 +73,7 @@ export function HistoryChart({
         {body}
         {model && hoverT !== null && <ChartTooltip model={model} t={hoverT} width={width} />}
       </div>
-      <p className="text-xs text-muted-foreground">{t("history.chart.hint")}</p>
+      <p className="text-xs text-muted-foreground">{hint ?? t("history.chart.hint")}</p>
     </div>
   );
 }

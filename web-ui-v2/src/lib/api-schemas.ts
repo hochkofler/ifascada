@@ -93,6 +93,8 @@ export const tagCurrentSchema = z.object({
   expected_interval_ms: z.number().nullable(),
   // El DTO lo declara `String`, no `Option<String>`: el tipo anterior lo marcaba opcional.
   tag_status: z.string(),
+  /** Unidad del catalogo. Ausente en un central anterior a los planos. */
+  unit: z.string().nullish(),
 });
 
 export const tagHistorySchema = z.object({

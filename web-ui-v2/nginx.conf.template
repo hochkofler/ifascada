@@ -21,6 +21,9 @@ server {
     # unmodified request URI (e.g. `/api/tags/current?limit=2`) is forwarded as-is, which is
     # exactly what central-server's routes expect since they're already mounted under `/api/`.
     location /api/ {
+        # Imagen de fondo de un plano: el tope por defecto (1 MB) la rechazaria con 413. Mismo
+        # limite que MAX_BACKGROUND_BYTES en crates/central-server/src/diagrams.rs.
+        client_max_body_size 15m;
         set $upstream_api ${CENTRAL_API_UPSTREAM};
         proxy_pass $upstream_api;
         proxy_set_header Host $host;

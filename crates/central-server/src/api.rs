@@ -108,6 +108,8 @@ struct TagCurrentDto {
     metadata_json: serde_json::Value,
     expected_interval_ms: Option<i64>,
     tag_status: String,
+    /// Unidad del catalogo; los valores numericos (S7, Modbus) no la traen consigo.
+    unit: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -384,6 +386,7 @@ pub async fn run_api_server(state: ApiState, bind: &str) -> Result<()> {
         .route("/api/edge/config/check", post(edge_config_check))
         .route("/api/edge/config/runtime", get(get_edge_runtime_config))
         .route("/api/stream/events", get(stream_events))
+        .merge(crate::diagrams::router())
         .layer(cors)
         .with_state(state);
 
@@ -476,7 +479,8 @@ async fn list_tags_current(
                     END AS expected_interval_ms,
                     ecs.status,
                     ecs.last_seen_at,
-                    ccs.state
+                    ccs.state,
+                    t.unit
              FROM tag_current_state tcs
              JOIN tags t ON t.id = tcs.tag_id
              JOIN devices d ON d.id = t.device_id
@@ -538,6 +542,7 @@ async fn list_tags_current(
             metadata_json: r.get(11),
             expected_interval_ms,
             tag_status,
+            unit: r.get(16),
         });
     }
     Ok(Json(out))
