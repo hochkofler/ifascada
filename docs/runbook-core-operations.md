@@ -3,6 +3,18 @@
 ## 1. Objective
 Standardize minimum operator/developer actions for incident triage and recovery in core SCADA flows.
 
+## 1.1 One-shot edge diagnose/restart script
+`scripts/edge-diagnose-and-restart.ps1` runs directly on an edge host (no SSH/base64 needed) and consolidates the manual steps used throughout the `lcc01` incident (2026-08-19/20):
+- Diagnosis only: task/process state, COM port status, USB power-management report (selective suspend + root hub `AllowPowerOff` — see gap in `docs/finding-lcc01-bala11-13-silent-serial.md`), recent errors, and per-tag data freshness (flags tags older than `-StaleWarnMinutes`, default 15).
+- Full run (no `-DiagnoseOnly`): stops the task/process, cycles the matching PnP adapters (`-PortsAdapterFilter`, default `*CH340*`), restarts the task, and re-verifies.
+```powershell
+# Solo diagnostico
+.\scripts\edge-diagnose-and-restart.ps1 -EdgeCode lcc01 -DiagnoseOnly
+
+# Diagnostico + reinicio completo (proceso + ciclo de puertos)
+.\scripts\edge-diagnose-and-restart.ps1 -EdgeCode lcc01
+```
+
 ## 2. Quick Health Checklist
 1. Central API:
 ```powershell
@@ -25,6 +37,26 @@ SELECT d.device_code, dcs.state, dcs.reason, dcs.last_seen_at
 FROM device_current_state dcs
 JOIN devices d ON d.id = dcs.device_id
 ORDER BY dcs.last_seen_at DESC;
+```
+5. **Tag data freshness (the check that actually matters — "connected" in 3/4 does NOT prove this):**
+```sql
+SELECT e.edge_code, d.device_code, t.tag_code, tcs.value_json, tcs.ts,
+       now() - tcs.ts AS age
+FROM tag_current_state tcs
+JOIN tags t ON t.id = tcs.tag_id
+JOIN devices d ON d.id = t.device_id
+JOIN connections c ON c.id = d.connection_id
+JOIN edges e ON e.id = c.edge_id
+WHERE e.edge_code = '<edge_code>'
+ORDER BY t.tag_code;
+```
+   Read `age`, not `dcs.state`/`ccs.state` — as of 2026-08-19, `tag_current_state` has no consumer-facing staleness threshold deployed yet (fix pending in branch `fix/tag-status-default-staleness`, not yet released), so a tag can show hours of `age` while everything upstream still reports `connected`. Compare `age` against what's normal for that tag (an `on_message` scale tag has no fixed interval — judge against its own recent history, e.g. via `operational_events`, not a fixed number).
+6. **Recent activity/errors for one connection** (cross-checks 5 above — an old `age` with no recent errors here is the "silent CH340" pattern from `docs/finding-lcc01-bala11-13-silent-serial.md`):
+```sql
+SELECT ts, severity, event_type, message
+FROM operational_events
+WHERE edge_code = '<edge_code>' AND (connection_id = '<connection_code>' OR device_code = '<connection_code>')
+ORDER BY ts DESC LIMIT 30;
 ```
 
 ## 3. Failure Scenarios
