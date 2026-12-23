@@ -15,8 +15,7 @@ import { formatAge } from "@/lib/activity";
 import type { ConnectionNode, DeviceNode, EdgeTree, TagNode } from "@/lib/config-schemas";
 import { useConfigSession } from "@/store/config-session";
 import { connectionStatus, tagStatus, type NodeStatus } from "./config-status";
-
-export type NodeRef = { edge: string; entity: "connection" | "device" | "tag"; code: string };
+import type { NodeRef } from "./tree-lookup";
 
 const LAMP_TONE: Record<NodeStatus["lamp"], StatusTone> = {
   good: "ok",
@@ -60,6 +59,7 @@ export function ActionButton({
 
 type Writes = {
   edit: ((node: NodeRef) => void) | undefined;
+  addTag: ((device: NodeRef) => void) | undefined;
   onLocked: () => void;
 };
 
@@ -100,6 +100,24 @@ function EditButton({
       run={edit && (() => edit({ edge, entity, code }))}
     >
       {t("config.actions.edit")}
+    </ActionButton>
+  );
+}
+
+function AddTagButton({ context, device }: { context: Context; device: DeviceNode }) {
+  const { t } = useTranslation();
+  const { writes, edge } = context;
+  if (!writes) return null;
+  const { addTag, onLocked } = writes;
+
+  return (
+    <ActionButton
+      variant="ghost"
+      label={t("config.actions.addTagTo", { name: device.name })}
+      onLocked={onLocked}
+      run={addTag && (() => addTag({ edge, entity: "device", code: device.code }))}
+    >
+      {t("config.actions.addTag")}
     </ActionButton>
   );
 }
@@ -220,6 +238,7 @@ function DeviceBlock({ device, context }: { device: DeviceNode; context: Context
         </Toggle>
         <CatalogFlag node={device} context={context} />
         <EditButton context={context} entity="device" code={device.code} name={device.name} />
+        <AddTagButton context={context} device={device} />
       </div>
       {open &&
         (device.tags.length === 0 ? (
