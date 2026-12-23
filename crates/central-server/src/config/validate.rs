@@ -88,22 +88,28 @@ fn check_connection(connection: &Value, issues: &mut Vec<ConfigIssue>) {
 
     let tags = list(&connection["tags"]);
     let sources = tag_sources(transport, tags);
+    let explicit_map = transport["tag_map"].is_object() && driver != "SerialAscii";
     for source in &sources {
         let Err(reason) = check_source(driver, source.address, parser.as_ref()) else {
             continue;
         };
         issues.push(match source.tag {
-            Some(tag) => issue(
+            Some(tag) if !explicit_map => issue(
                 "tag",
                 source.code,
                 "source",
                 format!("La dirección «{}» del tag {} no es válida: {reason}.", source.address, label(tag)),
             ),
-            None => issue(
+            // La direccion esta en la conexion: cambiar la del tag no la corregiria.
+            tag => issue(
                 "connection",
                 text(&connection["id"]),
                 "transport.tag_map",
-                format!("El tag_map de la conexión {name} tiene una dirección no válida para «{}»: {reason}.", source.code),
+                format!(
+                    "El tag_map de la conexión {name} tiene una dirección no válida para el tag {}: «{}»; {reason}.",
+                    tag.map_or(format!("«{}»", source.code), label),
+                    source.address
+                ),
             ),
         });
     }
@@ -218,7 +224,6 @@ fn check_slaves(
     connection_name: &str,
     issues: &mut Vec<ConfigIssue>,
 ) {
-    let valid = |unit: &Value| unit.as_u64().is_some_and(|unit| (1..=247).contains(&unit));
     // Con `tag_map` explicito el agente no mira los numeros de los equipos.
     let no_units = Map::new();
     let units = match transport["device_unit_map"].as_object() {
@@ -228,7 +233,7 @@ fn check_slaves(
 
     let mut invalid: BTreeSet<&str> = units
         .iter()
-        .filter(|(_, unit)| !valid(unit))
+        .filter(|(_, unit)| !valid_slave(unit))
         .map(|(device, _)| device.as_str())
         .collect();
     for source in sources {
@@ -237,19 +242,14 @@ fn check_slaves(
         } else {
             source.unit
         };
-        if let (false, Some(tag)) = (valid(unit), source.tag) {
+        if let (false, Some(tag)) = (valid_slave(unit), source.tag) {
             invalid.insert(text(&tag["device_id"]));
         }
     }
     for device in &invalid {
-        issues.push(issue(
-            "device",
-            device,
-            "modbus.slave_id",
-            format!("El equipo «{device}» necesita un número de esclavo entre 1 y 247."),
-        ));
+        issues.push(invalid_slave(device));
     }
-    for (device, unit) in units.iter().filter(|(_, unit)| valid(unit)) {
+    for (device, unit) in units.iter().filter(|(_, unit)| valid_slave(unit)) {
         let twin = units
             .iter()
             .find(|(other, other_unit)| *other != device && *other_unit == unit);
@@ -262,6 +262,19 @@ fn check_slaves(
             ));
         }
     }
+}
+
+pub(super) fn valid_slave(unit: &Value) -> bool {
+    unit.as_u64().is_some_and(|unit| (1..=247).contains(&unit))
+}
+
+pub(super) fn invalid_slave(device: &str) -> ConfigIssue {
+    issue(
+        "device",
+        device,
+        "modbus.slave_id",
+        format!("El equipo «{device}» necesita un número de esclavo entero entre 1 y 247."),
+    )
 }
 
 /// Windows no distingue mayusculas en los puertos, y solo una conexion puede abrir cada uno.
@@ -654,9 +667,14 @@ mod tests {
             &draft,
             &[
                 ("connection", "PLC-TH", "transport.tag_map"),
-                ("tag", "T", "source"),
+                ("connection", "PLC-TH", "transport.tag_map"),
             ],
         );
+        // La direccion que falla esta en la conexion; el aviso dice a que tag corresponde.
+        draft["connections"][0]["tags"][0]["name"] = json!("Temperatura");
+        assert!(validate_payload(&draft)[1]
+            .message
+            .contains("«Temperatura» (T)"));
 
         let map = json!({"tag_map": {"tag-A": {"source": "hr:0:u16", "unit_id": 3}}});
         assert_issues(&bus(&["A"], json!({}), map), &[]);

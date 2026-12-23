@@ -10,9 +10,10 @@ use serde_json::{json, Map, Value};
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FieldChange {
     pub path: String,
-    /// `null` si el campo no existia.
+    /// `null` si el campo no existia; un `null` escrito en la configuracion va como texto "null".
+    /// El agente los distingue: sin el campo usa su valor por defecto, con `null` lo rechaza.
     pub before: Value,
-    /// `null` si el campo deja de existir.
+    /// Igual que `before`: `null` si el campo deja de existir.
     pub after: Value,
 }
 
@@ -69,9 +70,13 @@ impl Elements {
         }
         for automation in list(&payload["automations"]) {
             let mut fields = object(automation);
-            let code = fields.remove("id").unwrap_or_default();
+            // Un `id` que no es texto queda como campo: el agente descarta esa automatizacion.
+            let code = automation["id"].as_str();
+            if code.is_some() {
+                fields.remove("id");
+            }
             out.automations.push(Element {
-                code: code.as_str().unwrap_or_default().to_string(),
+                code: code.unwrap_or_default().to_string(),
                 owner: automation["trigger"]["tag_id"].clone(),
                 fields: Value::Object(fields),
             });
@@ -86,7 +91,12 @@ impl Elements {
         let mut units = Map::new();
         if let Some(Value::Object(transport)) = fields.get_mut("transport") {
             units = object(&transport.remove("device_unit_map").unwrap_or_default());
-            drop_derived_transport(transport, list(&connection["tags"]));
+            // Con otro driver, un `tag_map` lo escribio alguien y cambia lo que hace el agente.
+            // Misma comparacion que `payload.rs`.
+            let driver = connection["driver_type"].as_str().unwrap_or_default();
+            if driver.eq_ignore_ascii_case("SerialAscii") {
+                drop_derived_transport(transport, list(&connection["tags"]));
+            }
         }
         self.connections.push(Element {
             code: code.as_str().unwrap_or_default().to_string(),
@@ -108,10 +118,14 @@ impl Elements {
             {
                 continue;
             }
+            let mut fields = json!({"connection_code": code});
+            if let Some(unit) = units.get(device) {
+                fields["modbus"] = json!({"slave_id": unit});
+            }
             self.devices.push(Element {
                 code: device.to_string(),
                 owner: code.clone(),
-                fields: json!({"connection_code": code, "modbus": {"slave_id": units.get(device)}}),
+                fields,
             });
         }
         self.tags.extend(tags.iter().map(tag_element));
@@ -185,7 +199,7 @@ fn diff_elements(
         }
     }
 
-    let mut push = |code: &str, kind, before: &Value, after: &Value| {
+    let mut push = |code: &str, kind, before: Option<&Value>, after: Option<&Value>| {
         let mut fields = Vec::new();
         diff_fields("", before, after, &mut fields);
         if kind != "changed" || !fields.is_empty() {
@@ -199,30 +213,40 @@ fn diff_elements(
     };
     for (old, pair) in before.iter().zip(&pairs) {
         match pair {
-            Some(i) => push(&old.code, "changed", &old.fields, &after[*i].fields),
-            None => push(&old.code, "removed", &old.fields, &Value::Null),
+            Some(i) => push(
+                &old.code,
+                "changed",
+                Some(&old.fields),
+                Some(&after[*i].fields),
+            ),
+            None => push(&old.code, "removed", Some(&old.fields), None),
         }
     }
     for (new, _) in after.iter().zip(&paired).filter(|(_, paired)| !**paired) {
-        push(&new.code, "added", &Value::Null, &new.fields);
+        push(&new.code, "added", None, Some(&new.fields));
     }
 }
 
-/// Baja hasta el campo exacto; un campo ausente equivale a `null`.
-fn diff_fields(path: &str, before: &Value, after: &Value, out: &mut Vec<FieldChange>) {
+/// Baja hasta el campo exacto. `None` es un campo ausente, que no es lo mismo que `null`.
+fn diff_fields(
+    path: &str,
+    before: Option<&Value>,
+    after: Option<&Value>,
+    out: &mut Vec<FieldChange>,
+) {
     if before == after {
         return;
     }
     let empty = Map::new();
     let (old, new) = match (before, after) {
-        (Value::Object(old), Value::Object(new)) => (old, new),
-        (Value::Object(old), Value::Null) if !old.is_empty() => (old, &empty),
-        (Value::Null, Value::Object(new)) if !new.is_empty() => (&empty, new),
+        (Some(Value::Object(old)), Some(Value::Object(new))) => (old, new),
+        (Some(Value::Object(old)), None) if !old.is_empty() => (old, &empty),
+        (None, Some(Value::Object(new))) if !new.is_empty() => (&empty, new),
         _ => {
             out.push(FieldChange {
                 path: path.to_string(),
-                before: before.clone(),
-                after: after.clone(),
+                before: shown(before),
+                after: shown(after),
             });
             return;
         }
@@ -236,8 +260,16 @@ fn diff_fields(path: &str, before: &Value, after: &Value, out: &mut Vec<FieldCha
         } else {
             format!("{path}.{key}")
         };
-        let field = |map: &Map<String, Value>| map.get(key).cloned().unwrap_or_default();
-        diff_fields(&path, &field(old), &field(new), out);
+        diff_fields(&path, old.get(key), new.get(key), out);
+    }
+}
+
+/// Ver `FieldChange::before`.
+fn shown(value: Option<&Value>) -> Value {
+    match value {
+        None => Value::Null,
+        Some(Value::Null) => json!("null"),
+        Some(value) => value.clone(),
     }
 }
 
@@ -542,5 +574,76 @@ mod tests {
             "A",
             &[expected],
         );
+    }
+
+    /// El agente distingue una clave ausente (usa su valor por defecto) de un `null` (la rechaza).
+    #[test]
+    fn un_null_explicito_es_un_cambio() {
+        let absent_to_null = |path| field(path, Value::Null, json!("null"));
+
+        let changes =
+            diff_after(|d| d["connections"][0]["transport"]["serial"]["parity"] = Value::Null);
+        assert_changed(
+            &changes,
+            "connection",
+            "BUS",
+            &[absent_to_null("transport.serial.parity")],
+        );
+
+        let changes = diff_after(|d| d["automations"][0]["enabled"] = Value::Null);
+        assert_changed(&changes, "automation", "A1", &[absent_to_null("enabled")]);
+
+        // Tambien al quitarlo.
+        let mut published = base();
+        published["automations"][0]["enabled"] = Value::Null;
+        let expected = field("enabled", json!("null"), Value::Null);
+        assert_changed(
+            &diff_payload(&published, &base()),
+            "automation",
+            "A1",
+            &[expected],
+        );
+
+        // Con un valor anterior tampoco se confunde con quitar el campo.
+        let changes =
+            diff_after(|d| d["connections"][0]["transport"]["serial"]["port"] = Value::Null);
+        let expected = field("transport.serial.port", json!("COM10"), json!("null"));
+        assert_changed(&changes, "connection", "BUS", &[expected]);
+    }
+
+    #[test]
+    fn una_automatizacion_que_pierde_su_id_es_un_cambio() {
+        let mut published = base();
+        published["automations"][0]["id"] = json!("");
+        let mut draft = published.clone();
+        draft["automations"][0]["id"] = Value::Null;
+        let expected = field("id", Value::Null, json!("null"));
+        assert_changed(
+            &diff_payload(&published, &draft),
+            "automation",
+            "",
+            &[expected],
+        );
+    }
+
+    #[test]
+    fn un_null_dentro_de_un_objeto_nuevo_es_un_cambio() {
+        let changes =
+            diff_after(|d| d["connections"][0]["transport"]["extra"] = json!({"a": null}));
+        let expected = field("transport.extra.a", Value::Null, json!("null"));
+        assert_changed(&changes, "connection", "BUS", &[expected]);
+    }
+
+    /// En ModbusRTU un `tag_map` explicito hace que el agente ignore los esclavos de los equipos,
+    /// aunque repita las direcciones de los tags.
+    #[test]
+    fn un_tag_map_explicito_es_un_cambio_fuera_de_serial_ascii() {
+        let map = json!({"T1": "hr:0:u16", "T2": "hr:0:u16"});
+        let changes = diff_after(|d| d["connections"][0]["transport"]["tag_map"] = map.clone());
+        let expected = [
+            field("transport.tag_map.T1", Value::Null, json!("hr:0:u16")),
+            field("transport.tag_map.T2", Value::Null, json!("hr:0:u16")),
+        ];
+        assert_changed(&changes, "connection", "BUS", &expected);
     }
 }

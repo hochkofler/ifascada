@@ -294,3 +294,82 @@ async fn las_conexiones_de_las_migraciones_no_dan_avisos() {
     );
     tx.rollback().await.expect("rollback");
 }
+
+/// `payload.rs` descarta un esclavo que no es un entero de 0 a 255: con `unit_id` en la conexion
+/// el equipo registraria, sin aviso, las lecturas de otro esclavo.
+#[tokio::test]
+async fn esclavo_invalido_en_el_catalogo() {
+    let Some((db, base)) = setup().await else {
+        return;
+    };
+    let (_, edge) = seed_edge(&db).await;
+    let n = nonce();
+    for (code, protocol, port, enabled) in [
+        ("con-unidad", json!({"unit_id": 7}), "COM1", true),
+        ("sin-unidad", json!({}), "COM2", true),
+        ("apagada", json!({"unit_id": 7}), "COM3", false),
+    ] {
+        db.execute(
+            "INSERT INTO connections(edge_id, connection_code, name, driver_type, metadata_json, enabled)
+             SELECT id, $2, $2, 'ModbusRTU', $3, $4 FROM edges WHERE edge_code = $1",
+            &[
+                &edge,
+                &format!("{code}-{n}"),
+                &json!({"transport": {"serial": {"port": port}}, "protocol": protocol}),
+                &enabled,
+            ],
+        )
+        .await
+        .expect("connection");
+    }
+    for (code, connection, modbus, enabled) in [
+        ("a-300", "con-unidad", json!({"slave_id": 300}), true),
+        ("b-texto", "con-unidad", json!({"slave_id": "5"}), true),
+        ("c-cero", "con-unidad", json!({"slave_id": 0}), true),
+        ("d-valido", "con-unidad", json!({"slave_id": 247}), true),
+        ("e-ausente", "con-unidad", json!({}), true),
+        ("f-null", "con-unidad", json!({"slave_id": null}), true),
+        ("g-apagado", "con-unidad", json!({"slave_id": 300}), false),
+        ("h-300", "sin-unidad", json!({"slave_id": 300}), true),
+        ("i-300", "apagada", json!({"slave_id": 300}), true),
+    ] {
+        let device = format!("{code}-{n}");
+        db.execute(
+            "INSERT INTO devices(edge_id, connection_id, device_code, name, driver_type, metadata_json, enabled)
+             SELECT edge_id, id, $2, $2, 'ModbusRTU', $3, $4 FROM connections WHERE connection_code = $1",
+            &[
+                &format!("{connection}-{n}"),
+                &device,
+                &json!({"modbus": modbus}),
+                &enabled,
+            ],
+        )
+        .await
+        .expect("device");
+        db.execute(
+            "INSERT INTO tags(device_id, tag_code, name, value_type, source, metadata_json, tag_code_canonical, display_name, aliases_json)
+             SELECT id, 'tag-' || $1, $1, 'integer', 'hr:0:u16', '{}', $2, $1, '[]' FROM devices WHERE device_code = $1",
+            &[&device, &format!("PA01.LN01.AR01.S{}.TG.PV", nonce() % 100_000_000_000_000)],
+        )
+        .await
+        .expect("tag");
+    }
+
+    let body = review(&base, &edge).await;
+    let mut issues: Vec<_> = body["issues"]
+        .as_array()
+        .expect("issues")
+        .iter()
+        .map(|i| ["entity", "code", "field"].map(|key| i[key].as_str().unwrap().to_string()))
+        .collect();
+    issues.sort();
+    let expected = ["a-300", "b-texto", "c-cero", "h-300"].map(|code| {
+        [
+            "device".into(),
+            format!("{code}-{n}"),
+            "modbus.slave_id".into(),
+        ]
+    });
+    assert_eq!(issues, expected, "{body:#}");
+    assert_eq!(body["draft_hash"], draft_hash(&db, &edge).await);
+}

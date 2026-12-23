@@ -1,5 +1,6 @@
 //! Revision de un borrador antes de publicarlo: que cambia y que lo impide.
 
+use super::validate::{invalid_slave, valid_slave};
 use super::versions::{latest_version, EMPTY_PAYLOAD};
 use super::{
     build_payload, diff_payload, payload_hash, validate_payload, ConfigChange, ConfigError,
@@ -39,11 +40,13 @@ pub(super) async fn review_draft<C: GenericClient>(
 
     let changes = diff_payload(&published, &draft);
     remove_default_ports(c, edge_id, &mut draft).await?;
+    let mut issues = validate_payload(&draft);
+    add_dropped_slaves(c, edge_id, &mut issues).await?;
     Ok(ConfigReview {
         draft_hash: payload_hash(&draft_json),
         base_version,
         changes,
-        issues: validate_payload(&draft),
+        issues,
     })
 }
 
@@ -94,6 +97,36 @@ async fn remove_default_ports<C: GenericClient>(
             .is_some_and(|code| without_port.contains(code))
         {
             connection["transport"]["serial"] = Value::Null;
+        }
+    }
+    Ok(())
+}
+
+/// `payload.rs` descarta un numero de esclavo que no es un entero de 0 a 255. Si la conexion tiene
+/// `unit_id`, el agente leeria ese otro esclavo como si fuera el equipo. Un `null` equivale a no
+/// haber puesto numero.
+async fn add_dropped_slaves<C: GenericClient>(
+    c: &C,
+    edge_id: i64,
+    issues: &mut Vec<ConfigIssue>,
+) -> Result<(), ConfigError> {
+    let rows = c
+        .query(
+            "SELECT d.device_code, d.metadata_json #> '{modbus,slave_id}'
+             FROM devices d
+             JOIN connections c ON c.id = d.connection_id
+             WHERE c.edge_id = $1 AND c.enabled AND d.enabled
+               AND lower(btrim(c.driver_type)) = 'modbusrtu'
+               AND jsonb_typeof(d.metadata_json #> '{modbus,slave_id}') <> 'null'
+             ORDER BY d.id",
+            &[&edge_id],
+        )
+        .await?;
+    for row in &rows {
+        let (device, slave): (String, Value) = (row.get(0), row.get(1));
+        let issue = invalid_slave(&device);
+        if !valid_slave(&slave) && !issues.contains(&issue) {
+            issues.push(issue);
         }
     }
     Ok(())
