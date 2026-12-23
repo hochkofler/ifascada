@@ -200,3 +200,57 @@
     box-shadow: inset 3px 0 0 var(--sidebar-primary);
   }
 }
+
+/* Planos (components/diagrams). Solo la alarma se mueve de forma continua: si todo parpadea, nada
+   llama la atencion. */
+/* Con imagen de fondo el plano es una hoja blanca en cualquier tema: valores claros de :root. */
+.dark .diagram-paper {
+  --card: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --background: oklch(1 0 0);
+  --muted: oklch(0.96 0 0);
+  --muted-foreground: oklch(0.46 0 0);
+  --primary: oklch(0.42 0.07 255);
+  --destructive: oklch(0.577 0.245 27.325);
+  --warning: oklch(0.666 0.179 58.318);
+  --success: oklch(0.627 0.194 149.214);
+  --border: oklch(0.875 0 0);
+  --ring: oklch(0.42 0.07 255);
+}
+.diagram-element {
+  outline: none;
+}
+.diagram-focus {
+  visibility: hidden;
+  pointer-events: none;
+}
+.diagram-focus[data-selected],
+.diagram-element:focus-visible > .diagram-focus {
+  visibility: visible;
+}
+.diagram-alarm-ring {
+  animation: diagram-alarm 1.4s ease-in-out infinite;
+}
+.diagram-heartbeat {
+  opacity: 0;
+  animation: diagram-heartbeat 900ms ease-out;
+}
+@keyframes diagram-alarm {
+  50% {
+    opacity: 0.15;
+  }
+}
+@keyframes diagram-heartbeat {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .diagram-alarm-ring,
+  .diagram-heartbeat {
+    animation: none;
+  }
+}

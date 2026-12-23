@@ -22,6 +22,7 @@ export const NAV_MODULES: readonly NavModule[] = [
     disabled: false,
     subItems: [
       { labelKey: "nav.live", to: "/live" },
+      { labelKey: "nav.diagrams", to: "/diagrams" },
       { labelKey: "nav.history", to: "/history" },
       { labelKey: "nav.connections", to: "/connections" },
     ],

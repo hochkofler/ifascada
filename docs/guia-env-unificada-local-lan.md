@@ -146,6 +146,7 @@ psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disa
 psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0013_scale_manual_config_in_catalog.sql"
 psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0014_dev_seed_modbus_rtu_com10_multi_slave.sql"
 psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0020_edge_control_command.sql"
+psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0023_diagrams_and_tag_limits.sql"
 psql "host=192.168.103.70 port=55432 user=postgres dbname=rustscada sslmode=disable" -v ON_ERROR_STOP=1 -f "crates/central-server/migrations/0024_config_publishing.sql"
 ```
 

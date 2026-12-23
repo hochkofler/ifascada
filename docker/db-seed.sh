@@ -19,6 +19,7 @@ for file in \
   /migrations/0016_telemetry_received_at.sql \
   /migrations/0020_edge_control_command.sql \
   /migrations/0021_mark_action_executions_obsolete.sql \
+  /migrations/0023_diagrams_and_tag_limits.sql \
   /migrations/0024_config_publishing.sql; do
   run_sql "${file}"
 done

@@ -55,6 +55,7 @@ $baseMigrations = @(
     "crates/central-server/migrations/0011_device_domain_state.sql",
     "crates/central-server/migrations/0012_edges_metadata_json.sql",
     "crates/central-server/migrations/0016_telemetry_received_at.sql",
+    "crates/central-server/migrations/0023_diagrams_and_tag_limits.sql",
     "crates/central-server/migrations/0024_config_publishing.sql"
 )
 

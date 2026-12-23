@@ -14,6 +14,8 @@ import { Route as ConfigRouteImport } from './routes/config'
 import { Route as ConnectionsRouteImport } from './routes/connections'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as LiveRouteImport } from './routes/live'
+import { Route as DiagramsIndexRouteImport } from './routes/diagrams.index'
+import { Route as DiagramsDiagramIdRouteImport } from './routes/diagrams.$diagramId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,6 +42,16 @@ const LiveRoute = LiveRouteImport.update({
   path: '/live',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DiagramsIndexRoute = DiagramsIndexRouteImport.update({
+  id: '/diagrams/',
+  path: '/diagrams/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DiagramsDiagramIdRoute = DiagramsDiagramIdRouteImport.update({
+  id: '/diagrams/$diagramId',
+  path: '/diagrams/$diagramId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -47,6 +59,8 @@ export interface FileRoutesByFullPath {
   '/connections': typeof ConnectionsRoute
   '/history': typeof HistoryRoute
   '/live': typeof LiveRoute
+  '/diagrams/$diagramId': typeof DiagramsDiagramIdRoute
+  '/diagrams/': typeof DiagramsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -54,6 +68,8 @@ export interface FileRoutesByTo {
   '/connections': typeof ConnectionsRoute
   '/history': typeof HistoryRoute
   '/live': typeof LiveRoute
+  '/diagrams/$diagramId': typeof DiagramsDiagramIdRoute
+  '/diagrams': typeof DiagramsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -62,13 +78,37 @@ export interface FileRoutesById {
   '/connections': typeof ConnectionsRoute
   '/history': typeof HistoryRoute
   '/live': typeof LiveRoute
+  '/diagrams/$diagramId': typeof DiagramsDiagramIdRoute
+  '/diagrams/': typeof DiagramsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/config' | '/connections' | '/history' | '/live'
+  fullPaths:
+    | '/'
+    | '/config'
+    | '/connections'
+    | '/history'
+    | '/live'
+    | '/diagrams/$diagramId'
+    | '/diagrams/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/config' | '/connections' | '/history' | '/live'
-  id: '__root__' | '/' | '/config' | '/connections' | '/history' | '/live'
+  to:
+    | '/'
+    | '/config'
+    | '/connections'
+    | '/history'
+    | '/live'
+    | '/diagrams/$diagramId'
+    | '/diagrams'
+  id:
+    | '__root__'
+    | '/'
+    | '/config'
+    | '/connections'
+    | '/history'
+    | '/live'
+    | '/diagrams/$diagramId'
+    | '/diagrams/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -77,6 +117,8 @@ export interface RootRouteChildren {
   ConnectionsRoute: typeof ConnectionsRoute
   HistoryRoute: typeof HistoryRoute
   LiveRoute: typeof LiveRoute
+  DiagramsDiagramIdRoute: typeof DiagramsDiagramIdRoute
+  DiagramsIndexRoute: typeof DiagramsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -116,6 +158,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LiveRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/diagrams/': {
+      id: '/diagrams/'
+      path: '/diagrams'
+      fullPath: '/diagrams/'
+      preLoaderRoute: typeof DiagramsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/diagrams/$diagramId': {
+      id: '/diagrams/$diagramId'
+      path: '/diagrams/$diagramId'
+      fullPath: '/diagrams/$diagramId'
+      preLoaderRoute: typeof DiagramsDiagramIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -125,6 +181,8 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectionsRoute: ConnectionsRoute,
   HistoryRoute: HistoryRoute,
   LiveRoute: LiveRoute,
+  DiagramsDiagramIdRoute: DiagramsDiagramIdRoute,
+  DiagramsIndexRoute: DiagramsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
