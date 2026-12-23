@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -244,6 +244,76 @@ describe("ConfigPage", () => {
     renderPage();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo actualizar");
+  });
+});
+
+describe("ConfigPage: lo que heredan los hijos", () => {
+  const device = connection.devices[0]!;
+  const withConnection = (over: Partial<ConnectionNode>): EdgeTree => ({
+    ...tree(),
+    connections: [{ ...connection, ...over }],
+  });
+
+  it("bajo una conexión de solo lectura no hay botones de edición", async () => {
+    serve(withConnection({ editable: false }));
+    renderPage();
+
+    expect(await screen.findByRole("row", { name: /Temperatura/ })).toBeInTheDocument();
+    for (const name of ["Editar PLC-TH-MP", "Editar TH-B01", "Editar Temperatura"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("los equipos sin conexión y sus tags son de solo lectura", async () => {
+    serve({ ...tree(), connections: [], orphan_devices: [device] });
+    renderPage();
+
+    expect(await screen.findByRole("row", { name: /Temperatura/ })).toBeInTheDocument();
+    for (const name of ["Editar TH-B01", "Editar Temperatura"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("con la conexión desactivada el equipo y los tags se ven desactivados y sin lectura", async () => {
+    serve(withConnection({ enabled: false }));
+    renderPage();
+
+    const row = await screen.findByRole("row", { name: /Temperatura/ });
+    expect(row).toHaveTextContent("Desactivado porque la conexión está desactivada");
+    expect(row).not.toHaveTextContent("22,4");
+    expect(within(row).queryByRole("time")).not.toBeInTheDocument();
+    // El equipo y sus dos tags.
+    expect(screen.getAllByText("Desactivado porque la conexión está desactivada")).toHaveLength(3);
+    // Se sigue pudiendo editar, para volver a activar.
+    expect(screen.getByRole("button", { name: "Editar Temperatura" })).toBeInTheDocument();
+  });
+
+  it("con el equipo desactivado los tags se ven desactivados y sin lectura", async () => {
+    serve(withConnection({ devices: [{ ...device, enabled: false }] }));
+    renderPage();
+
+    const row = await screen.findByRole("row", { name: /Temperatura/ });
+    expect(row).toHaveTextContent("Desactivado porque el equipo está desactivado");
+    expect(row).not.toHaveTextContent("22,4");
+    expect(within(row).queryByRole("time")).not.toBeInTheDocument();
+    expect(screen.getByText("Conectada")).toBeInTheDocument();
+  });
+
+  it("con los padres activos otra vez se muestra la lectura", async () => {
+    serve(withConnection({ enabled: false }));
+    renderPage();
+    const row = () => screen.getByRole("row", { name: /Temperatura/ });
+    await screen.findByRole("row", { name: /Temperatura/ });
+    expect(row()).not.toHaveTextContent("22,4");
+
+    cleanup();
+    serve(withConnection({ enabled: true, devices: [{ ...device, enabled: true }] }));
+    renderPage();
+
+    await screen.findByRole("row", { name: /Temperatura/ });
+    expect(row()).toHaveTextContent("22,4 °C");
+    expect(within(row()).getByRole("time")).toBeInTheDocument();
+    expect(screen.queryByText(/Desactivado porque/)).not.toBeInTheDocument();
   });
 });
 

@@ -67,8 +67,13 @@ type Context = {
   edge: string;
   online: boolean;
   nowMs: number;
-  /** `undefined` en los nodos de solo lectura (equipos sin conexión). */
+  /** `undefined` en los nodos de solo lectura (sin conexión o con driver no soportado). */
   writes: Writes | undefined;
+  /**
+   * Clave del aviso cuando la conexión o el equipo de arriba están desactivados. Central no
+   * propaga `enabled` a los hijos, así que llegan como activos.
+   */
+  disabledBy?: "config.status.disabledByConnection" | "config.status.disabledByDevice";
 };
 
 function EditButton({
@@ -138,9 +143,12 @@ function StatusLabel({ status }: { status: NodeStatus }) {
 }
 
 /** Equipos y conexiones no tienen estado propio; solo se marca lo que no está corriendo. */
-function CatalogFlag({ node }: { node: DeviceNode }) {
+function CatalogFlag({ node, context }: { node: DeviceNode; context: Context }) {
   if (!node.enabled) {
     return <StatusLabel status={{ lamp: "off", labelKey: "config.status.deviceDisabled" }} />;
+  }
+  if (context.disabledBy) {
+    return <StatusLabel status={{ lamp: "off", labelKey: context.disabledBy }} />;
   }
   if (!node.in_published) {
     return <StatusLabel status={{ lamp: "warn", labelKey: "config.status.notApplied" }} />;
@@ -159,7 +167,10 @@ function formatValue(value: unknown, language: string, yes: string, no: string):
 
 function TagRow({ tag, context }: { tag: TagNode; context: Context }) {
   const { t, i18n } = useTranslation();
-  const status = tagStatus(tag, context.online);
+  const status: NodeStatus =
+    context.disabledBy && tag.enabled
+      ? { lamp: "off", labelKey: context.disabledBy }
+      : tagStatus(tag, context.online);
   // Solo una lectura vigente muestra valor y hora: lo demás sería un dato viejo.
   const reading = status.labelKey.startsWith("status.quality.");
 
@@ -196,6 +207,10 @@ function TagRow({ tag, context }: { tag: TagNode; context: Context }) {
 function DeviceBlock({ device, context }: { device: DeviceNode; context: Context }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
+  // La causa que manda es la de más arriba.
+  const forTags: Context = device.enabled
+    ? context
+    : { ...context, disabledBy: context.disabledBy ?? "config.status.disabledByDevice" };
 
   return (
     <li className="flex flex-col gap-1">
@@ -203,7 +218,7 @@ function DeviceBlock({ device, context }: { device: DeviceNode; context: Context
         <Toggle open={open} onToggle={() => setOpen(!open)}>
           <span className="text-sm font-medium">{device.name}</span>
         </Toggle>
-        <CatalogFlag node={device} />
+        <CatalogFlag node={device} context={context} />
         <EditButton context={context} entity="device" code={device.code} name={device.name} />
       </div>
       {open &&
@@ -224,7 +239,7 @@ function DeviceBlock({ device, context }: { device: DeviceNode; context: Context
             </TableHeader>
             <TableBody>
               {device.tags.map((tag) => (
-                <TagRow key={tag.code} tag={tag} context={context} />
+                <TagRow key={tag.code} tag={tag} context={forTags} />
               ))}
             </TableBody>
           </Table>
@@ -253,6 +268,11 @@ function ConnectionBlock({ node, context }: { node: ConnectionNode; context: Con
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
   const address = connectionAddress(node.metadata_json);
+  const forDevices: Context = {
+    ...context,
+    writes: node.editable ? context.writes : undefined,
+    disabledBy: node.enabled ? undefined : "config.status.disabledByConnection",
+  };
 
   return (
     <li className="flex flex-col gap-2 rounded-lg border bg-card p-3">
@@ -277,7 +297,7 @@ function ConnectionBlock({ node, context }: { node: ConnectionNode; context: Con
         ) : (
           <ul className="flex flex-col gap-3 pl-3">
             {node.devices.map((device) => (
-              <DeviceBlock key={device.code} device={device} context={context} />
+              <DeviceBlock key={device.code} device={device} context={forDevices} />
             ))}
           </ul>
         ))}

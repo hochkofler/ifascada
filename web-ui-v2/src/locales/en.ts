@@ -78,6 +78,8 @@ export const en = {
       connectionDisabled: "Disabled",
       deviceDisabled: "Disabled",
       tagDisabled: "Disabled",
+      disabledByConnection: "Disabled because the connection is disabled",
+      disabledByDevice: "Disabled because the device is disabled",
     },
     tree: {
       tag: "Tag",

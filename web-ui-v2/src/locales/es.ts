@@ -78,6 +78,8 @@ export const es = {
       connectionDisabled: "Desactivada",
       deviceDisabled: "Desactivado",
       tagDisabled: "Desactivado",
+      disabledByConnection: "Desactivado porque la conexión está desactivada",
+      disabledByDevice: "Desactivado porque el equipo está desactivado",
     },
     tree: {
       tag: "Tag",
