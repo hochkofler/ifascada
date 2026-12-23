@@ -40,6 +40,21 @@ export const es = {
       invalid: "Valor inválido",
     },
   },
+  config: {
+    unlock: {
+      title: "Desbloquear la edición",
+      description:
+        "Ver es libre. Para cambiar la configuración indique su nombre, que queda registrado en cada cambio, y la clave de edición.",
+      operator: "Su nombre",
+      key: "Clave de edición",
+      submit: "Desbloquear",
+      cancel: "Cancelar",
+      badKey: "Clave incorrecta",
+      disabled: "Edición deshabilitada",
+      failed: "No se pudo comprobar la clave",
+      unreachable: "No se pudo contactar al central",
+    },
+  },
   nav: {
     connections: "Conexiones",
     operations: "Operación",

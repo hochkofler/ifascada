@@ -40,6 +40,21 @@ export const en = {
       invalid: "Invalid value",
     },
   },
+  config: {
+    unlock: {
+      title: "Unlock editing",
+      description:
+        "Viewing is open. To change the configuration enter your name, which is recorded with every change, and the edit key.",
+      operator: "Your name",
+      key: "Edit key",
+      submit: "Unlock",
+      cancel: "Cancel",
+      badKey: "Wrong key",
+      disabled: "Editing disabled",
+      failed: "Could not check the key",
+      unreachable: "Could not reach the central server",
+    },
+  },
   nav: {
     connections: "Connections",
     operations: "Operations",

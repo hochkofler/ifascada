@@ -33,7 +33,7 @@ export function getAuthHeader(): Record<string, string> {
   return {};
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: { ...getAuthHeader(), ...(init?.headers ?? {}) },
@@ -56,7 +56,7 @@ export function getJson<T>(path: string): Promise<T> {
  * GET + validacion contra un esquema. Toda lectura tipada pasa por aca; `getJson` queda como
  * escotilla cruda para lo que todavia no tiene esquema.
  */
-async function getParsed<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+export async function getParsed<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   return schema.parse(await request<unknown>(path));
 }
 
