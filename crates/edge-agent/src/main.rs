@@ -2,6 +2,7 @@ use application::runtime::{DriverRegistry, RuntimeEngine};
 use domain::{ActionSpec, AutomationSpec, DriverType, ExecutionScope, NumericOperator, TriggerSpec};
 use infrastructure::drivers::modbus_rtu::ModbusRtuFactory;
 use infrastructure::drivers::modbus_tcp::ModbusTcpFactory;
+use infrastructure::drivers::s7::S7Factory;
 use infrastructure::drivers::serial_ascii::SerialAsciiFactory;
 use infrastructure::drivers::simulator::SimulatorFactory;
 mod broker_watch;
@@ -38,6 +39,7 @@ async fn main() -> anyhow::Result<()> {
     registry.register(DriverType::new("Simulator")?, Box::new(SimulatorFactory));
     registry.register(DriverType::new("ModbusRTU")?, Box::new(ModbusRtuFactory));
     registry.register(DriverType::new("ModbusTCP")?, Box::new(ModbusTcpFactory));
+    registry.register(DriverType::new("S7")?, Box::new(S7Factory));
     registry.register(DriverType::new("SerialAscii")?, Box::new(SerialAsciiFactory));
 
     let mut engine = RuntimeEngine::new(registry);

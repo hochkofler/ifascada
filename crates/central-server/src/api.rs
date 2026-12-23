@@ -1412,7 +1412,7 @@ async fn build_runtime_payload_from_db(
 fn is_supported_edge_driver(driver_type: &str) -> bool {
     matches!(
         driver_type.trim().to_ascii_lowercase().as_str(),
-        "modbusrtu" | "modbustcp" | "serialascii" | "simulator"
+        "modbusrtu" | "modbustcp" | "s7" | "serialascii" | "simulator"
     )
 }
 
