@@ -155,7 +155,8 @@ export function NodeEditor<N extends CatalogNode>({
             size="sm"
             variant="ghost"
             className="justify-self-start"
-            disabled={undecided}
+            // Abierto a mitad de una recarga, el JSON saldría de los datos viejos.
+            disabled={busy || undecided}
             onClick={json ? editor.closeJson : editor.openJson}
           >
             {t(

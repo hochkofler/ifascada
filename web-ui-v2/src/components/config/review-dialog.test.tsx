@@ -70,6 +70,8 @@ describe("lo que muestra la revisión", () => {
             { path: "transport.frame.terminator", before: "\\r", after: "\r\n" },
             { path: "enabled", before: true, after: false },
             { path: "transport.otro", before: null, after: [{ id: 1 }] },
+            { path: "unit", before: "null", after: "" },
+            { path: "max_retries", before: "null", after: 3 },
           ],
         },
         { entity: "device", code: "TH-B09", kind: "removed", fields: [] },
@@ -83,8 +85,12 @@ describe("lo que muestra la revisión", () => {
       "\\r\\n",
       "Sí",
       "No",
-      "(vacío)",
+      "(no está)",
       '[\n  {\n    "id": 1\n  }\n]',
+      "vacío (null)",
+      "(vacío)",
+      "sin límite",
+      "3",
     ]);
     expect(change(/BALANZA/)).toHaveTextContent("transport › frame › terminator");
     expect(change(/TH-B09/)).toHaveTextContent("Baja");

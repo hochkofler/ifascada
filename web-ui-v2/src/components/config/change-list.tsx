@@ -32,13 +32,16 @@ const KIND_TONE: Record<ConfigChange["kind"], StatusTone> = {
   removed: "bad",
 };
 
-function Value({ title, value }: { title: string; value: unknown }) {
+function Value({ title, path, value }: { title: string; path: string; value: unknown }) {
   const { t } = useTranslation();
 
   function text(): string {
-    if (value === null || value === undefined || value === "") {
-      return t("config.form.conflict.empty");
+    // Contrato: `null` es que el campo no existe; un `null` explícito llega como el texto "null".
+    if (value === null || value === undefined) return t("config.form.conflict.absent");
+    if (value === "null") {
+      return t(path === "max_retries" ? "config.review.unlimited" : "config.review.explicitNull");
     }
+    if (value === "") return t("config.form.conflict.empty");
     if (typeof value === "boolean") return t(value ? "config.tree.yes" : "config.tree.no");
     if (typeof value === "string") return showControlChars(value);
     return JSON.stringify(value, null, 2);
@@ -80,8 +83,12 @@ function Change({ change }: { change: ConfigChange }) {
             {FIELD_LABELS[path] ? t(FIELD_LABELS[path]) : path.split(".").join(" › ")}
           </p>
           <div className={both ? "grid gap-2 sm:grid-cols-2" : "grid"}>
-            {change.kind !== "added" && <Value title={t("config.review.before")} value={before} />}
-            {change.kind !== "removed" && <Value title={t("config.review.after")} value={after} />}
+            {change.kind !== "added" && (
+              <Value title={t("config.review.before")} path={path} value={before} />
+            )}
+            {change.kind !== "removed" && (
+              <Value title={t("config.review.after")} path={path} value={after} />
+            )}
           </div>
         </div>
       ))}

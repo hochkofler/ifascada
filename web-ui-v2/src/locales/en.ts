@@ -129,6 +129,8 @@ export const en = {
       },
       kind: { added: "Added", changed: "Changed", removed: "Removed" },
       fields: { enabled: "Enabled" },
+      explicitNull: "empty (null)",
+      unlimited: "no limit",
       issues: "Fix the following before applying:",
       open: "Open",
       openNamed: "Open {{code}}",

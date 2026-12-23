@@ -128,6 +128,8 @@ export const es = {
       },
       kind: { added: "Alta", changed: "Cambio", removed: "Baja" },
       fields: { enabled: "Activado" },
+      explicitNull: "vacío (null)",
+      unlimited: "sin límite",
       issues: "Corrija lo siguiente antes de aplicar:",
       open: "Abrir",
       openNamed: "Abrir {{code}}",

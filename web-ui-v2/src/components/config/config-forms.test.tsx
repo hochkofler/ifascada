@@ -333,6 +333,37 @@ describe("cuando el central rechaza", () => {
     });
   });
 
+  /** Deja la lectura del árbol sin responder hasta que se llame a lo que devuelve. */
+  function holdTree() {
+    const answer = fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (!init?.method && path !== "/api/config/edges") await held;
+      return answer(path, init);
+    });
+    return release;
+  }
+
+  it.each([
+    ["Editar como JSON", false],
+    ["Volver al formulario", true],
+  ])("mientras se recarga no se puede pulsar «%s»", async (name, inJson) => {
+    replies = [stale];
+    await openEditor("PLC-TH");
+    if (inJson) await press("Editar como JSON");
+    fill("Nombre", "Otro nombre");
+    await press("Guardar");
+    await screen.findByRole("alert");
+    const release = holdTree();
+
+    await press("Cargar la versión actual");
+
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+    release();
+    await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+  });
+
   /** Guarda, choca con otra persona y carga la versión de ella. */
   async function collide(theirs: Partial<ConnectionNode>) {
     replies = [stale];
