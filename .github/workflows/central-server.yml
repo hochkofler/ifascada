@@ -83,8 +83,11 @@ jobs:
         shell: pwsh
         run: |
           cargo check --package central-server
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --package central-server
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --package driver-config
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Build Docker image
         shell: pwsh
