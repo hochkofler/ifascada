@@ -102,6 +102,14 @@ pub async fn wait_health(base: &str) {
 /// Levanta la API contra la base de pruebas y devuelve su URL base. Sin `edit_key`, la edicion
 /// del catalogo queda deshabilitada.
 pub async fn spawn_api(edit_key: Option<&str>) -> String {
+    spawn_api_waiting(edit_key, std::time::Duration::from_millis(50)).await
+}
+
+/// Como `spawn_api`, eligiendo cuanto queda abierta la consulta del supervisor.
+pub async fn spawn_api_waiting(
+    edit_key: Option<&str>,
+    control_wait: std::time::Duration,
+) -> String {
     let dsn = test_dsn().expect("disposable test database");
     let bind = format!("127.0.0.1:{}", free_port());
     let state = ApiState {
@@ -114,7 +122,7 @@ pub async fn spawn_api(edit_key: Option<&str>) -> String {
         },
         mqtt_cmd: None,
         waiters: EdgeWaiters::new(),
-        control_wait: std::time::Duration::from_millis(50),
+        control_wait,
         config: ConfigEditSettings {
             dsn: Some(dsn),
             edit_key: edit_key.map(str::to_string),

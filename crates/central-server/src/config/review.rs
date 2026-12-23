@@ -15,6 +15,9 @@ use tracing::error;
 #[derive(Debug, Serialize)]
 pub struct ConfigReview {
     pub draft_hash: String,
+    /// Los bytes revisados: publicar guarda estos y no los que armaria otra lectura.
+    #[serde(skip)]
+    pub(super) draft_json: String,
     /// `None` si el edge no tiene versiones: se compara con lo que recibe hoy.
     pub base_version: Option<i32>,
     pub changes: Vec<ConfigChange>,
@@ -44,6 +47,7 @@ pub(super) async fn review_draft<C: GenericClient>(
     add_dropped_slaves(c, edge_id, &mut issues).await?;
     Ok(ConfigReview {
         draft_hash: payload_hash(&draft_json),
+        draft_json,
         base_version,
         changes,
         issues,
@@ -60,7 +64,11 @@ async fn payload_or_empty<C: GenericClient>(
 }
 
 /// Un payload que no se entiende es un error: tomarlo por vacio mostraria todo como alta.
-fn parse(payload: &str, edge_code: &str, version: Option<i32>) -> Result<Value, ConfigError> {
+pub(super) fn parse(
+    payload: &str,
+    edge_code: &str,
+    version: Option<i32>,
+) -> Result<Value, ConfigError> {
     serde_json::from_str::<Value>(payload)
         .ok()
         .filter(|payload| payload["connections"].is_array())

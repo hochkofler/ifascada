@@ -1,7 +1,7 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio_postgres::error::SqlState;
 use tracing::error;
 
@@ -11,6 +11,8 @@ pub struct ConfigError {
     pub status: StatusCode,
     pub code: &'static str,
     pub message: String,
+    /// Un dato mas del cuerpo, junto a `code` y `message`.
+    extra: Option<(&'static str, Value)>,
 }
 
 impl ConfigError {
@@ -19,7 +21,13 @@ impl ConfigError {
             status,
             code,
             message: message.into(),
+            extra: None,
         }
+    }
+
+    pub(super) fn with(mut self, field: &'static str, value: Value) -> Self {
+        self.extra = Some((field, value));
+        self
     }
 
     pub(super) fn conflict(code: &'static str, message: impl Into<String>) -> Self {
@@ -41,7 +49,10 @@ impl ConfigError {
 
 impl IntoResponse for ConfigError {
     fn into_response(self) -> Response {
-        let body = json!({"code": self.code, "message": self.message});
+        let mut body = json!({"code": self.code, "message": self.message});
+        if let Some((field, value)) = self.extra {
+            body[field] = value;
+        }
         (self.status, Json(body)).into_response()
     }
 }

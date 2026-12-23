@@ -245,6 +245,12 @@ async fn build_transport_for_runtime<C: GenericClient>(
         if let Some(serial) = metadata_json.pointer("/transport/serial").cloned() {
             out.insert("serial".to_string(), serial);
         }
+        // Los edges sin versiones nunca lo recibieron y sus bytes no deben cambiar.
+        if !include_disabled {
+            if let Some(mock) = metadata_json.pointer("/transport/mock").cloned() {
+                out.insert("mock".to_string(), mock);
+            }
+        }
         if let Some(frame) = metadata_json.get("frame").cloned() {
             out.insert("frame".to_string(), frame);
         }

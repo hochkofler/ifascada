@@ -5,7 +5,8 @@ use super::catalog::{
     self, connect_writer, ConnectionPatch, DevicePatch, EdgePatch, NewConnection, NewDevice,
     NewEdge, NewTag, TagPatch, Written,
 };
-use super::tree::{self, EdgeTree};
+use super::publish::{self, PublishRequest, Published, RollbackRequest, VersionSummary};
+use super::tree::{self, EdgeSummary, EdgeTree};
 use super::{ConfigError, ConfigReview, Operator};
 use crate::api::ApiState;
 use axum::extract::{FromRequest, Path, Query, Request, State};
@@ -23,9 +24,12 @@ type Deleted = Result<Json<Value>, ConfigError>;
 pub fn router() -> Router<ApiState> {
     Router::new()
         .route("/api/config/session", post(check_session))
-        .route("/api/config/edges", post(create_edge))
+        .route("/api/config/edges", get(list_edges).post(create_edge))
         .route("/api/config/edges/:edge", get(get_tree).patch(update_edge))
         .route("/api/config/edges/:edge/review", get(get_review))
+        .route("/api/config/edges/:edge/versions", get(list_versions))
+        .route("/api/config/edges/:edge/publish", post(publish_draft))
+        .route("/api/config/edges/:edge/rollback", post(rollback))
         .route("/api/config/edges/:edge/connections", post(create_connection))
         .route(
             "/api/config/edges/:edge/connections/:code",
@@ -80,11 +84,19 @@ async fn check_session(_: Operator) -> Json<Value> {
     Json(json!({"ok": true}))
 }
 
+async fn list_edges(
+    State(state): State<ApiState>,
+) -> Result<Json<Vec<EdgeSummary>>, ConfigError> {
+    let mut client = connect_writer(&state).await?;
+    Ok(Json(tree::read_edges(&mut client).await?))
+}
+
 async fn get_tree(
     State(state): State<ApiState>,
     Path(edge): Path<String>,
 ) -> Result<Json<EdgeTree>, ConfigError> {
-    Ok(Json(tree::read_tree(&state.client, &edge).await?))
+    let mut client = connect_writer(&state).await?;
+    Ok(Json(tree::read_tree(&mut client, &edge).await?))
 }
 
 async fn get_review(
@@ -93,6 +105,37 @@ async fn get_review(
 ) -> Result<Json<ConfigReview>, ConfigError> {
     let mut client = connect_writer(&state).await?;
     Ok(Json(tree::read_review(&mut client, &edge).await?))
+}
+
+async fn list_versions(
+    State(state): State<ApiState>,
+    Path(edge): Path<String>,
+) -> Result<Json<Vec<VersionSummary>>, ConfigError> {
+    Ok(Json(publish::list_versions(&state.client, &edge).await?))
+}
+
+async fn publish_draft(
+    State(state): State<ApiState>,
+    Operator(operator): Operator,
+    Path(edge): Path<String>,
+    Body(request): Body<PublishRequest>,
+) -> Result<Json<Published>, ConfigError> {
+    let mut client = connect_writer(&state).await?;
+    let published = publish::publish(&mut client, &operator, &edge, request).await?;
+    state.waiters.wake(&edge);
+    Ok(Json(published))
+}
+
+async fn rollback(
+    State(state): State<ApiState>,
+    Operator(operator): Operator,
+    Path(edge): Path<String>,
+    Body(request): Body<RollbackRequest>,
+) -> Result<Json<Published>, ConfigError> {
+    let mut client = connect_writer(&state).await?;
+    let published = publish::rollback(&mut client, &operator, &edge, request).await?;
+    state.waiters.wake(&edge);
+    Ok(Json(published))
 }
 
 async fn create_edge(

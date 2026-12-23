@@ -2,15 +2,15 @@
 
 use super::catalog::find_edge;
 use super::payload::{canonical_driver, tag_enabled};
-use super::review::{review_draft, ConfigReview};
+use super::review::{parse, review_draft, ConfigReview};
 use super::versions::{published_codes, PublishedCodes};
-use super::ConfigError;
+use super::{apply_state, ApplyInput, ApplyState, ConfigError, OrderInfo, PublishedInfo};
 use crate::api::default_edge_stale_after_secs;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use tokio_postgres::{Client, IsolationLevel, Row};
+use tokio_postgres::{Client, IsolationLevel, Row, Transaction};
 
 #[derive(Debug, Serialize)]
 pub struct EdgeTree {
@@ -21,13 +21,19 @@ pub struct EdgeTree {
 }
 
 #[derive(Debug, Serialize)]
-struct EdgeSummary {
+pub struct EdgeSummary {
     site_code: String,
     edge_code: String,
     name: String,
     revision: String,
     last_seen_at: Option<DateTime<Utc>>,
     online: bool,
+    published_version: Option<i32>,
+    pending_changes: usize,
+    apply_state: ApplyState,
+    /// `config_hash` del ultimo latido: el del payload con que arranco el agente.
+    reported_hash: Option<String>,
+    agent_version: Option<String>,
 }
 
 /// Lo comun a conexiones, equipos y tags.
@@ -77,28 +83,121 @@ struct TagNode {
     ts: Option<DateTime<Utc>>,
 }
 
-/// Que se publicaria ahora y que lo impide. No escribe: ni siquiera la version base.
-pub async fn read_review(c: &mut Client, edge_code: &str) -> Result<ConfigReview, ConfigError> {
+/// Varias consultas sobre una sola instantanea: una edicion o publicacion a mitad de la lectura no
+/// mezcla datos de antes y de despues.
+async fn begin_read(c: &mut Client) -> Result<Transaction<'_>, ConfigError> {
     let tx = c
         .build_transaction()
         .isolation_level(IsolationLevel::RepeatableRead)
         .read_only(true)
         .start()
         .await?;
+    Ok(tx)
+}
+
+/// Que se publicaria ahora y que lo impide. No escribe: ni siquiera la version base.
+pub async fn read_review(c: &mut Client, edge_code: &str) -> Result<ConfigReview, ConfigError> {
+    let tx = begin_read(c).await?;
     let edge = find_edge(&tx, edge_code, "").await?;
     review_draft(&tx, edge.id, edge_code).await
 }
 
-pub async fn read_tree(c: &Client, edge_code: &str) -> Result<EdgeTree, ConfigError> {
-    let edge = find_edge(c, edge_code, "").await?;
-    let seen = c
-        .query_opt(
-            "SELECT last_seen_at,
-                    GREATEST(0, EXTRACT(EPOCH FROM (NOW() - last_seen_at))::bigint) <= $2
-             FROM edge_current_state WHERE edge_id = $1",
-            &[&edge.id, &default_edge_stale_after_secs()],
+/// Todos los edges, incluidos los que nunca reportaron.
+pub async fn read_edges(c: &mut Client) -> Result<Vec<EdgeSummary>, ConfigError> {
+    let tx = begin_read(c).await?;
+    read_summaries(&tx, None).await
+}
+
+/// Los resumenes de todos los edges, o de uno.
+async fn read_summaries(
+    c: &Transaction<'_>,
+    edge_id: Option<i64>,
+) -> Result<Vec<EdgeSummary>, ConfigError> {
+    let rows = c
+        .query(
+            "SELECT e.id, s.code, e.edge_code, e.name, e.xmin::text, st.last_seen_at,
+                    st.last_seen_at IS NOT NULL
+                        AND EXTRACT(EPOCH FROM (NOW() - st.last_seen_at))::bigint <= $2,
+                    v.version, v.config_hash, v.kind = 'baseline', v.created_at,
+                    o.id IS NOT NULL, o.delivered_at, o.completed_at,
+                    h.payload_json->>'config_hash', h.payload_json->>'agent_version', h.ts, NOW(),
+                    v.payload_json
+             FROM edges e
+             JOIN sites s ON s.id = e.site_id
+             LEFT JOIN edge_current_state st ON st.edge_id = e.id
+             LEFT JOIN LATERAL (
+                 SELECT version, config_hash, kind, created_at, restart_request_id,
+                        payload_json
+                 FROM edge_config_versions WHERE edge_id = e.id
+                 ORDER BY version DESC LIMIT 1
+             ) v ON TRUE
+             LEFT JOIN edge_control_command o
+                    ON o.edge_code = e.edge_code AND o.request_id = v.restart_request_id
+             LEFT JOIN LATERAL (
+                 SELECT payload_json, ts FROM edge_health_events WHERE edge_id = e.id
+                 ORDER BY ts DESC LIMIT 1
+             ) h ON TRUE
+             WHERE $1::bigint IS NULL OR e.id = $1
+             ORDER BY s.code, e.edge_code",
+            &[&edge_id, &default_edge_stale_after_secs()],
         )
         .await?;
+    let mut edges = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let edge_code: String = row.get(2);
+        let published_version: Option<i32> = row.get(7);
+        let online: bool = row.get(6);
+        let reported_hash: Option<String> = row.get(14);
+        let state = apply_state(&ApplyInput {
+            published: published_version.map(|_| PublishedInfo {
+                hash: row.get(8),
+                is_baseline: row.get(9),
+                created_at: row.get(10),
+            }),
+            order: row.get::<_, bool>(11).then(|| OrderInfo {
+                delivered_at: row.get(12),
+                completed_at: row.get(13),
+            }),
+            reported_hash: reported_hash.clone(),
+            last_health_at: row.get(16),
+            edge_online: online,
+            now: row.get(17),
+        });
+        // Una version danada no debe ocultar a los demas edges: queda en el log, y abrir o publicar
+        // ese edge responde con error.
+        let published_json: Option<String> = row.get(18);
+        let readable = published_json
+            .map_or(true, |json| parse(&json, &edge_code, published_version).is_ok());
+        let pending_changes = if readable {
+            review_draft(c, row.get(0), &edge_code).await?.changes.len()
+        } else {
+            0
+        };
+        edges.push(EdgeSummary {
+            site_code: row.get(1),
+            edge_code,
+            name: row.get(3),
+            revision: row.get(4),
+            last_seen_at: row.get(5),
+            online,
+            published_version,
+            pending_changes,
+            apply_state: state,
+            reported_hash,
+            agent_version: row.get(15),
+        });
+    }
+    Ok(edges)
+}
+
+pub async fn read_tree(client: &mut Client, edge_code: &str) -> Result<EdgeTree, ConfigError> {
+    let tx = begin_read(client).await?;
+    let c = &tx;
+    let edge = find_edge(c, edge_code, "").await?;
+    let summary = read_summaries(c, Some(edge.id))
+        .await?
+        .pop()
+        .ok_or_else(ConfigError::internal)?;
     let connection_rows = c
         .query(
             "SELECT c.connection_code, c.name, c.xmin::text, c.metadata_json, c.enabled,
@@ -187,14 +286,7 @@ pub async fn read_tree(c: &Client, edge_code: &str) -> Result<EdgeTree, ConfigEr
         .collect();
 
     Ok(EdgeTree {
-        edge: EdgeSummary {
-            site_code: edge.site_code,
-            edge_code: edge_code.to_string(),
-            name: edge.name,
-            revision: edge.revision,
-            last_seen_at: seen.as_ref().map(|row| row.get(0)),
-            online: seen.is_some_and(|row| row.get(1)),
-        },
+        edge: summary,
         connections,
         orphan_devices: devices.remove(&None).unwrap_or_default(),
     })

@@ -17,9 +17,9 @@ const UNIQUE_CODES_LOCK: i64 = 86_234_106;
 
 pub(super) struct EdgeRow {
     pub(super) id: i64,
-    pub(super) site_code: String,
-    pub(super) name: String,
-    pub(super) revision: String,
+    site_code: String,
+    name: String,
+    revision: String,
 }
 
 /// El catalogo se consulta por `edge_code` solo: si dos sitios lo comparten no se puede saber de
@@ -315,15 +315,15 @@ async fn begin_transaction(client: &mut Client) -> Result<Transaction<'_>, Confi
 
 /// Una escritura en curso, con el edge bloqueado y su version base asegurada. Si no llega a
 /// `finish`, la transaccion se deshace completa.
-struct Edit<'a> {
-    tx: Transaction<'a>,
-    edge: EdgeRow,
-    edge_code: &'a str,
-    operator: &'a str,
+pub(super) struct Edit<'a> {
+    pub(super) tx: Transaction<'a>,
+    pub(super) edge: EdgeRow,
+    pub(super) edge_code: &'a str,
+    pub(super) operator: &'a str,
 }
 
 impl<'a> Edit<'a> {
-    async fn begin(
+    pub(super) async fn begin(
         client: &'a mut Client,
         edge_code: &'a str,
         operator: &'a str,
@@ -339,7 +339,7 @@ impl<'a> Edit<'a> {
         })
     }
 
-    async fn finish(
+    pub(super) async fn finish(
         self,
         action: &str,
         kind: &str,
