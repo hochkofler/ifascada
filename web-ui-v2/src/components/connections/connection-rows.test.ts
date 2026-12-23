@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildConnectionRows, lampFromConnection } from "./connection-rows";
-import type { ConnectionCurrent } from "@/lib/api-client";
+import type { ConnectionCurrent, EdgeCurrent } from "@/lib/api-client";
 
 function conn(over: Partial<ConnectionCurrent> = {}): ConnectionCurrent {
   return {
@@ -71,5 +71,41 @@ describe("buildConnectionRows", () => {
 
   it("tolera la lista vacia", () => {
     expect(buildConnectionRows([])).toEqual([]);
+  });
+});
+
+describe("la conexion depende de que su edge este vivo", () => {
+  const NOW = Date.parse("2026-08-28T15:00:00Z");
+  function edgeAt(code: string, lastSeen: string, status = "online"): EdgeCurrent {
+    return {
+      site_code: "plant-a",
+      line_code: null,
+      area_code: null,
+      cell_code: null,
+      edge_code: code,
+      status,
+      last_seen_at: lastSeen,
+      outbox_depth: 0,
+      outbox_oldest_secs: null,
+      action_metrics: {},
+    };
+  }
+
+  it("una conexion 'connected' de un edge caido NO se pinta de verde", () => {
+    const rows = buildConnectionRows([conn()], [edgeAt("e1", "2026-08-28T14:00:00Z")], NOW);
+    expect(rows[0].lamp).toBe("bad");
+    expect(rows[0].edgeDown).toBe(true);
+  });
+
+  it("con el edge vivo, manda la severidad de la conexion", () => {
+    const rows = buildConnectionRows([conn()], [edgeAt("e1", "2026-08-28T14:59:50Z")], NOW);
+    expect(rows[0].lamp).toBe("good");
+    expect(rows[0].edgeDown).toBe(false);
+  });
+
+  it("si no se conoce el edge, no se inventa una caida", () => {
+    const rows = buildConnectionRows([conn()], [], NOW);
+    expect(rows[0].lamp).toBe("good");
+    expect(rows[0].edgeDown).toBe(false);
   });
 });

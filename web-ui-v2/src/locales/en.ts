@@ -5,6 +5,41 @@ export const en = {
       collapsed: "{{count}} actions failed across the edges",
     },
   },
+  common: {
+    showRetired: "Show {{count}} not reporting for over {{days}} days",
+  },
+  age: {
+    now: "now",
+    minutes: "{{count}} min ago",
+    hours: "{{count}} h ago",
+    days: "{{count}} d ago",
+  },
+  status: {
+    quality: {
+      good: "Good",
+      bad: "Bad",
+      uncertain: "Uncertain",
+      error: "Error",
+      unknown: "Unknown",
+    },
+    state: {
+      connected: "Connected",
+      stale: "Stale",
+      disconnected: "Disconnected",
+      failed: "Failed",
+      connecting: "Connecting",
+      online: "Online",
+      degraded: "Degraded",
+      offline: "Offline",
+      unknown: "Unknown",
+    },
+    reason: {
+      communicationFailure: "No communication",
+      configurationError: "Configuration error",
+      deviceFailure: "Device failure",
+      invalid: "Invalid value",
+    },
+  },
   nav: {
     connections: "Connections",
     operations: "Operations",
@@ -14,6 +49,13 @@ export const en = {
   connections: {
     title: "Connections",
     empty: "No connections reporting",
+    edgeDown: "Edge not reporting",
+    severity: {
+      info: "Info",
+      warn: "Warning",
+      error: "Error",
+      critical: "Critical",
+    },
     stateTooltip: "Connection state: {{state}}",
     columns: {
       connection: "Connection",
@@ -45,8 +87,16 @@ export const en = {
     lastSeen: "Last seen",
     noDevices: "No devices reporting",
     noDevicesForEdge: "No devices reporting",
+    tagCounts: "{{ok}} ok · {{stale}} stale · {{down}} down",
+    valueUnavailable: "No value",
+    lastKnownValue: "Last known value: the device is no longer reporting",
     diagnostics: {
       reset: "Reset",
+      confirmTitle: "Restart edge {{edge}}?",
+      confirmBody:
+        "The edge drops its connection and starts again. If it was printing or reading a scale, that operation is interrupted.",
+      confirmCancel: "Cancel",
+      confirmAction: "Restart",
       sent: "Command sent, waiting for edge confirmation...",
       confirmedRecovered: "Reset confirmed: the edge reported again.",
       timedOutNoRecovery:
@@ -64,6 +114,16 @@ export const en = {
     tag: "Tag",
     pageSize: "Page size",
     valueFilter: "Value >",
+    valueFilterNone: "No filter",
+    retiredGroup: "{{device}} (no recent data)",
+    presets: {
+      label: "Range:",
+      "1h": "Last hour",
+      today: "Today",
+      "24h": "Last 24 h",
+      "7d": "7 days",
+      clear: "All",
+    },
     timestamp: "Timestamp",
     value: "Value",
     unit: "Unit",
@@ -75,5 +135,27 @@ export const en = {
     selectAtLeastOneRow: "Select at least one historical row.",
     printCommandSent: "Print command sent. samples={{count}} buffer={{bufferId}}",
     printFailed: "Could not print",
+    from: "From",
+    to: "To",
+    export: "Export",
+    exportDone: "Exported {{count}} rows to Excel.",
+    exportEmpty: "No data to export in that range.",
+    exportTruncated:
+      "Exported the first {{count}} rows. The range holds more data: narrow it to get the rest.",
+    exportFailed: "Could not export",
+    meaning: "Meaning",
+    compareWith: "Compare with",
+    compareAdd: "Add tag…",
+    compareRemove: "Remove {{tag}}",
+    compareHint:
+      "Each row joins readings taken less than 1 s apart. A gap means that tag had no reading at that instant.",
+    compareNoPrint: "Ticket printing is for a single tag: remove the compared tags to print.",
+    view: { table: "Table", chart: "Chart" },
+    chart: {
+      loading: "Loading data…",
+      error: "Could not load the chart data.",
+      empty: "No numeric values to chart in this range.",
+      hint: "Shows the same data as the table. A break in the line is a period when the tag did not report.",
+    },
   },
 };

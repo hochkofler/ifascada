@@ -7,6 +7,12 @@ import * as apiClient from "@/lib/api-client";
 import * as sse from "@/lib/sse";
 import "../../lib/i18n";
 
+/** El Reset reinicia un edge en planta: pide confirmacion antes de mandar nada. */
+async function clickResetAndConfirm() {
+  await userEvent.click(screen.getByRole("button", { name: /reset/i }));
+  await userEvent.click(await screen.findByRole("button", { name: /^reiniciar$/i }));
+}
+
 describe("EdgeDiagnosticsPanel reset action", () => {
   beforeEach(() => {
     // Mock subscribeSse for all tests in this suite so they don't try to create real EventSource
@@ -25,7 +31,7 @@ describe("EdgeDiagnosticsPanel reset action", () => {
     render(
       <EdgeDiagnosticsPanel edgeCode="edge-pack-1" site="plant-a" open onOpenChange={() => {}} />
     );
-    await userEvent.click(screen.getByRole("button", { name: /reset/i }));
+    await clickResetAndConfirm();
     // The real implementation's first poll attempt only fires after one RESET_POLL_INTERVAL_MS
     // (2000ms) wait -- @testing-library's default waitFor timeout (1000ms) is shorter than that,
     // so it's raised here to comfortably clear one real poll interval plus test overhead. The
@@ -47,7 +53,7 @@ describe("EdgeDiagnosticsPanel reset action", () => {
     render(
       <EdgeDiagnosticsPanel edgeCode="edge-pack-1" site="plant-a" open onOpenChange={() => {}} />
     );
-    await userEvent.click(screen.getByRole("button", { name: /reset/i }));
+    await clickResetAndConfirm();
     await waitFor(
       () => expect(screen.getByText(/no confirm[oó] recuperaci[oó]n/i)).toBeInTheDocument(),
       { timeout: 35000 }
@@ -67,7 +73,7 @@ describe("EdgeDiagnosticsPanel reset action", () => {
     render(
       <EdgeDiagnosticsPanel edgeCode="edge-pack-1" site="plant-a" open onOpenChange={() => {}} />
     );
-    await userEvent.click(screen.getByRole("button", { name: /reset/i }));
+    await clickResetAndConfirm();
     await waitFor(() => expect(screen.getByText(/error al enviar/i)).toBeInTheDocument());
   });
 
@@ -87,7 +93,7 @@ describe("EdgeDiagnosticsPanel reset action", () => {
     render(
       <EdgeDiagnosticsPanel edgeCode="edge-pack-1" site="plant-a" open onOpenChange={() => {}} />
     );
-    await userEvent.click(screen.getByRole("button", { name: /reset/i }));
+    await clickResetAndConfirm();
     await waitFor(() => expect(screen.getByText(/error al enviar/i)).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /reset/i })).not.toBeDisabled();
     expect(resetEdgeSpy).not.toHaveBeenCalled();
@@ -111,7 +117,7 @@ describe("EdgeDiagnosticsPanel reset action", () => {
     render(
       <EdgeDiagnosticsPanel edgeCode="edge-pack-1" site="plant-a" open onOpenChange={() => {}} />
     );
-    await userEvent.click(screen.getByRole("button", { name: /reset/i }));
+    await clickResetAndConfirm();
     // The poll loop's first attempt only fires after one RESET_POLL_INTERVAL_MS (2000ms) wait --
     // raise waitFor's timeout (and the outer test timeout) to comfortably clear that plus overhead,
     // matching the pattern used by the confirmed-recovered test above.
@@ -120,6 +126,29 @@ describe("EdgeDiagnosticsPanel reset action", () => {
     });
     expect(screen.getByRole("button", { name: /reset/i })).not.toBeDisabled();
   }, 10000);
+});
+
+describe("EdgeDiagnosticsPanel reset confirmation", () => {
+  beforeEach(() => {
+    vi.spyOn(sse, "subscribeSse").mockImplementation(() => () => {});
+  });
+
+  it("asks for confirmation naming the edge, and sends nothing if cancelled", async () => {
+    const resetEdgeSpy = vi.spyOn(edgeActions, "resetEdge");
+    resetEdgeSpy.mockClear();
+    const probeSpy = vi.spyOn(apiClient, "fetchEdgesCurrent");
+    probeSpy.mockClear();
+    vi.spyOn(apiClient, "fetchEdgeEvents").mockResolvedValue([]);
+    render(
+      <EdgeDiagnosticsPanel edgeCode="edge-pack-1" site="plant-a" open onOpenChange={() => {}} />
+    );
+    await userEvent.click(screen.getByRole("button", { name: /reset/i }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("edge-pack-1");
+    await userEvent.click(screen.getByRole("button", { name: /cancelar/i }));
+    expect(resetEdgeSpy).not.toHaveBeenCalled();
+    expect(probeSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe("EdgeDiagnosticsPanel telemetry section", () => {
@@ -146,7 +175,7 @@ describe("EdgeDiagnosticsPanel telemetry section", () => {
     );
     expect(await screen.findByText("tag_m1_t001")).toBeInTheDocument();
     expect(screen.getByText("12.5")).toBeInTheDocument();
-    expect(screen.getByText("Good")).toBeInTheDocument();
+    expect(screen.getByText("Buena")).toBeInTheDocument();
     expect(screen.getByText(/14:31/)).toBeInTheDocument(); // formatServerTime, America/La_Paz = UTC-4
   });
 

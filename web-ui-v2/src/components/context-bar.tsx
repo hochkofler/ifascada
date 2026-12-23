@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { useAutoSelectFirst } from "@/lib/use-auto-select-first";
-import { dedupeByCode } from "@/components/live/context-options";
+import { activeSites, dedupeByCode } from "@/components/live/context-options";
 import { useTranslation } from "react-i18next";
 
 export function ContextBar() {
@@ -31,7 +31,11 @@ export function ContextBar() {
     queryKey: ["all-sites-probe"],
     queryFn: () => fetchTagsCurrent(1000),
   });
-  const sites = Array.from(new Set((allTags.data ?? []).map((tg) => tg.site_code))).sort();
+  // Sin los sitios de pruebas viejas (ver activeSites). Un link con un sitio inactivo sigue
+  // funcionando: ese sitio se agrega a la lista en vez de reemplazarse por el primero.
+  const recentSites = activeSites(allTags.data ?? []);
+  const linkedSite = allTags.data?.some((tg) => tg.site_code === site) ? [site] : [];
+  const sites = Array.from(new Set([...recentSites, ...linkedSite])).sort();
   useAutoSelectFirst(sites, site, setSite);
 
   const linesQuery = useQuery({ queryKey: ["ctxb-lines", site], queryFn: () => fetchLines(site) });

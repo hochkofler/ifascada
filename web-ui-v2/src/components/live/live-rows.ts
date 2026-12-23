@@ -1,9 +1,25 @@
-import type { ColumnFiltersState } from "@tanstack/react-table";
+import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
 import type { DeviceCurrent, EdgeCurrent, TagCurrent } from "@/lib/api-client";
 import { edgeConnected, lampFromDeviceState } from "@/lib/connectivity";
-import { formatValueWithUnit } from "@/lib/value-formatting";
+import { isRetired } from "@/lib/activity";
+import { formatValueWithLabel, readValueLabels } from "@/lib/value-labels";
 
 export type Lamp = "good" | "warn" | "bad";
+
+/**
+ * Si el valor de la fila se puede creer:
+ *   - `live`: vigente (edge vivo, calidad buena);
+ *   - `stale`: es el ULTIMO valor conocido de algo que ya no reporta -- se atenua y se muestra
+ *     con su edad, porque con la misma tipografia que uno vivo el operador lo toma por vigente;
+ *   - `bad`: la calidad dice que el valor no sirve -- se muestra "—" con el motivo, no el numero.
+ */
+export type ValueState = "live" | "stale" | "bad";
+
+export interface TagCounts {
+  ok: number;
+  stale: number;
+  down: number;
+}
 
 /**
  * Una fila de la grilla en vivo: un device, o uno de sus tags.
@@ -33,8 +49,13 @@ export interface LiveRow {
   edge: string;
   /** Resumen de tags en un device; valor con unidad en un tag. */
   detail: string;
-  /** Estado del device, o calidad del tag. */
+  /** Estado del device, o calidad del tag. Crudo del backend: lo traduce el renderer. */
   quality: string;
+  /** Motivo de la calidad (`CommunicationFailure`...). Solo en tags; vacio si no hay. */
+  qualityReason: string;
+  valueState: ValueState;
+  /** Contadores del DTO, solo en devices SIN tags (es lo unico que queda para resumir). */
+  counts?: TagCounts;
   /** ISO. Se formatea al renderizar, no aca, para que el filtro opere sobre el texto crudo. */
   lastSeen: string;
   site: string;
@@ -71,23 +92,45 @@ export function lampFromTag(tag: TagCurrent, edgeConn: boolean): Lamp {
 }
 
 /**
+ * Tags que acompanan a una medicion pero no lo son: alarma, estado, comunicacion, contador de
+ * vida. Se reconocen por el sufijo del codigo porque el catalogo todavia no dice que es cada tag
+ * (falta el modelo de metadatos: nombre, unidad, rango). Cuando exista, esto se reemplaza.
+ */
+const AUXILIARY_TAG_RE = /_(alm|alarm|alarma|estado|status|state|vis|vida|life|heartbeat)$/i;
+
+export function isAuxiliaryTag(tagCode: string): boolean {
+  return AUXILIARY_TAG_RE.test(tagCode);
+}
+
+/** Mediciones primero; dentro de cada grupo, por codigo (estable entre refetches). */
+function compareTags(a: TagCurrent, b: TagCurrent): number {
+  const rank = Number(isAuxiliaryTag(a.tag_code)) - Number(isAuxiliaryTag(b.tag_code));
+  return rank !== 0 ? rank : a.tag_code.localeCompare(b.tag_code);
+}
+
+/**
  * Que muestra la fila del device en la columna de detalle.
  *
- * Antes eran los contadores del DTO ("1 ok - 0 stale - 0 caidos"), que obligaban a expandir para
- * ver el dato que al operador le importa. En planta cada dispositivo tiene UN tag, asi que
- * expandir costaba un clic para ver una sola fila.
+ * Los valores directamente, para no obligar a expandir. Si el device tiene mediciones, el
+ * resumen muestra SOLO esas y cuenta el resto en el "+N": antes un termohigrometro se leia
+ * "0 · 1 · 51.7 +2" (alarma, estado, humedad) y la temperatura quedaba escondida. Sin
+ * mediciones, se muestran los primeros tags tal cual. A partir del cuarto corta con "+N".
  *
- * Ahora muestra los valores directamente. Con varios tags los une, y a partir del cuarto corta
- * con un "+N" para no reventar la columna -- ahi si conviene expandir.
+ * Sin tags devuelve vacio: los contadores van en `counts` y el texto lo arma el renderer.
  */
-export function deviceDetail(tags: readonly LiveRow[], device: DeviceCurrent): string {
-  if (tags.length === 0) {
-    // Sin tags no hay valores que mostrar; los contadores son lo unico que queda.
-    return `${String(device.tags_connected)} ok · ${String(device.tags_stale)} stale · ${String(device.tags_disconnected)} caidos`;
-  }
-  const shown = tags.slice(0, 3).map((t) => t.detail);
+export function deviceDetail(tags: readonly LiveRow[]): string {
+  if (tags.length === 0) return "";
+  const measurements = tags.filter((t) => !isAuxiliaryTag(t.code));
+  const pool = measurements.length > 0 ? measurements : tags;
+  const shown = pool.slice(0, 3).map((t) => t.detail);
   const rest = tags.length - shown.length;
   return rest > 0 ? `${shown.join(" · ")} +${String(rest)}` : shown.join(" · ");
+}
+
+function tagValueState(tag: TagCurrent, lamp: Lamp): ValueState {
+  const status = String(tag.quality.status ?? "").toLowerCase();
+  if (status === "bad" || status === "error") return "bad";
+  return lamp === "good" ? "live" : "stale";
 }
 
 /**
@@ -116,31 +159,48 @@ export function buildLiveRows(
       const key = `${device.edge_code}|${device.device_code}`;
       const deviceTags = (tagsByDevice.get(key) ?? [])
         .slice()
-        .sort((a, b) => a.tag_code.localeCompare(b.tag_code))
-        .map((tag): LiveRow => ({
-          kind: "tag",
-          id: `tag:${tag.edge_code}|${tag.device_code}|${tag.tag_code}`,
-          lamp: lampFromTag(tag, conn),
-          code: tag.tag_code,
-          edge: "",
-          detail: formatValueWithUnit(tag.value),
-          quality: tag.quality.status ?? "",
-          // Los tags de un mismo dispositivo se reportan en el mismo instante, asi que repetir
-          // la fecha en cada fila hija es ruido. Se muestra SOLO cuando difiere de la del
-          // dispositivo -- y esa diferencia es justamente la senal que vale la pena ver.
-          lastSeen: tag.ts === device.last_seen_at ? "" : tag.ts,
-          site: tag.site_code,
-          edgeCode: tag.edge_code,
-          tags: [],
-        }));
+        .sort(compareTags)
+        .map((tag): LiveRow => {
+          const lamp = lampFromTag(tag, conn);
+          return {
+            kind: "tag",
+            id: `tag:${tag.edge_code}|${tag.device_code}|${tag.tag_code}`,
+            lamp,
+            code: tag.tag_code,
+            edge: "",
+            detail: formatValueWithLabel(tag.value, readValueLabels(tag.metadata_json)),
+            quality: tag.quality.status ?? "",
+            qualityReason: tag.quality.reason ?? "",
+            valueState: tagValueState(tag, lamp),
+            // Siempre la fecha propia del tag. Se probo omitirla cuando era igual a la del
+            // dispositivo, pero esa es el MAX(ts) de sus tags y llegan con microsegundos de
+            // diferencia: la igualdad solo se daba en el ultimo en reportar, que quedaba en
+            // blanco -- un tag distinto cada vez, sin razon visible para el operador.
+            lastSeen: tag.ts,
+            site: tag.site_code,
+            edgeCode: tag.edge_code,
+            tags: [],
+          };
+        });
+      const lamp = lampFromDeviceState(device, conn);
       return {
         kind: "device",
         id: `dev:${device.edge_code}|${device.device_code}`,
-        lamp: lampFromDeviceState(device, conn),
+        lamp,
         code: device.device_code,
         edge: device.edge_code,
-        detail: deviceDetail(deviceTags, device),
+        detail: deviceDetail(deviceTags),
+        counts:
+          deviceTags.length === 0
+            ? {
+                ok: device.tags_connected,
+                stale: device.tags_stale,
+                down: device.tags_disconnected,
+              }
+            : undefined,
         quality: device.state,
+        qualityReason: "",
+        valueState: lamp === "good" ? "live" : "stale",
         // El backend ya lo deriva del MAX(ts) de los tags del dispositivo; null si no tiene.
         lastSeen: device.last_seen_at ?? "",
         site: device.site_code,
@@ -159,6 +219,8 @@ export function buildLiveRows(
       kind: "edge",
       id: `edge:${e.edge_code}`,
       lamp: edgeConnected(e, nowMs) ? "good" : "bad",
+      qualityReason: "",
+      valueState: "live",
       code: e.edge_code,
       // Vacio a proposito: en esta fila el codigo YA es el del edge, repetirlo en la columna
       // Edge seria ruido.
@@ -209,5 +271,65 @@ export function filterLiveRows(rows: readonly LiveRow[], filters: ColumnFiltersS
     if (matches(row, active)) return [row];
     const hits = row.tags.filter((tag) => matches(tag, active));
     return hits.length > 0 ? [{ ...row, tags: hits }] : [];
+  });
+}
+
+/**
+ * Separa las filas de edges retirados (sin reportar hace mas de una semana) de las de la planta.
+ *
+ * Se decide por EDGE y no por device: un sensor recien dado de alta que todavia no reporto
+ * (`last_seen_at` null) tiene que verse, porque es justo el que alguien esta esperando ver
+ * aparecer. Si el edge no esta en la lista, decide la fecha de la propia fila.
+ */
+export function splitRetired(
+  rows: readonly LiveRow[],
+  edges: readonly EdgeCurrent[],
+  nowMs: number = Date.now()
+): { active: LiveRow[]; retired: LiveRow[] } {
+  const lastSeenByEdge = new Map(edges.map((e) => [e.edge_code, e.last_seen_at]));
+  const active: LiveRow[] = [];
+  const retired: LiveRow[] = [];
+  for (const row of rows) {
+    const lastSeen = lastSeenByEdge.has(row.edgeCode)
+      ? lastSeenByEdge.get(row.edgeCode)
+      : row.lastSeen;
+    (isRetired(lastSeen, nowMs) ? retired : active).push(row);
+  }
+  return { active, retired };
+}
+
+const SORTABLE_FIELDS = new Set<keyof LiveRow>(["code", "edge", "quality", "lastSeen"]);
+
+/**
+ * Ordena las filas de primer nivel (devices y edges sin devices) por la primera columna pedida.
+ * Los tags no se reordenan: siguen colgados de su device en su orden (mediciones primero), que
+ * es lo que se espera al expandir. Una columna desconocida deja el orden de armado.
+ */
+export function sortLiveRows(rows: readonly LiveRow[], sorting: SortingState): LiveRow[] {
+  const first = sorting.at(0);
+  if (!first || !SORTABLE_FIELDS.has(first.id as keyof LiveRow)) return [...rows];
+  const field = first.id as keyof LiveRow;
+  const dir = first.desc ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const byField = String(a[field] ?? "").localeCompare(String(b[field] ?? ""));
+    // Desempate por id para que el orden sea estable entre polls.
+    return byField !== 0 ? byField * dir : a.id.localeCompare(b.id);
+  });
+}
+
+/**
+ * Busqueda global: codigo, edge o valor, en el device o en cualquiera de sus tags. Misma regla
+ * de jerarquia que los filtros por columna (ver filterLiveRows): si coincide un tag, se muestra
+ * su device con solo los tags que coinciden.
+ */
+export function searchLiveRows(rows: readonly LiveRow[], query: string): LiveRow[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...rows];
+  const hit = (row: LiveRow) =>
+    [row.code, row.edge, row.edgeCode, row.detail].some((v) => v.toLowerCase().includes(needle));
+  return rows.flatMap((row): LiveRow[] => {
+    if (hit(row)) return [row];
+    const tags = row.tags.filter(hit);
+    return tags.length > 0 ? [{ ...row, tags }] : [];
   });
 }
