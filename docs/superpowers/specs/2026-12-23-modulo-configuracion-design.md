@@ -285,3 +285,25 @@ Las etapas 1 y 2 están cubiertas por este documento, cada una con su plan.
 
 Forma de la API, estructura de tablas más allá de lo indicado, componentes, cómo compartir la
 gramática de direcciones entre central y edge, manejo de transacciones y estrategia de pruebas.
+
+## Ajuste tras la primera prueba (2026-12-23): historial con cambios y restaurar de verdad
+
+**Por qué.** En la primera prueba se volvió de la versión 3 a la 2 (quedó como 4). El borrador
+conservaba los cambios de la 3, el panel mostró «1 cambio sin aplicar» y al aplicarlo se deshizo la
+vuelta: la 5 quedó idéntica a la 3. Además, el historial no decía qué cambió en cada versión.
+
+**Decidido por el usuario:** el historial muestra los cambios, y volver a una versión restaura también
+el borrador.
+
+**Enfoques.** (A, elegido) restaurar el borrador y avisar qué se pierde. (B, descartado) conservarlo y
+advertir al aplicar: menos trabajo, pero sigue siendo fácil deshacer la vuelta sin querer.
+
+- Cada versión guarda, además del payload, una copia del catálogo (`catalog_json`): el payload no
+  tiene nombres de equipos, códigos canónicos, unidades ni lo desactivado.
+- `GET …/versions/:v/changes`: cambios contra la versión anterior, y aparte los que no van al edge.
+- `GET …/versions/:v/rollback-preview`: qué cambia en el edge y qué cambios sin aplicar se pierden.
+  Su `draft_hash` viaja en la vuelta atrás: si alguien editó entretanto, responde `draft_changed`.
+- Restaurar no borra: lo creado después de esa versión queda desactivado.
+- Una versión sin copia (guardada antes de este cambio) vuelve como hasta ahora, y el panel lo dice.
+- «Editar como JSON» pasa a una sección visible, «Configuración avanzada», y en un alta muestra los
+  valores del formulario en vez de `{}`.

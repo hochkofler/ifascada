@@ -3,8 +3,10 @@
 mod apply_state;
 mod auth;
 mod catalog;
+mod catalog_copy;
 mod diff;
 mod error;
+mod history;
 mod payload;
 mod publish;
 mod review;

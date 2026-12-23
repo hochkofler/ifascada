@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { StatusBadge } from "@/components/status-badge";
@@ -13,11 +13,18 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { configApi, readConfigError } from "@/lib/config-client";
-import type { ConfigVersion } from "@/lib/config-schemas";
+import type { ConfigChange, ConfigVersion } from "@/lib/config-schemas";
 import { formatServerDateTime } from "@/lib/datetime";
+import { ChangeList } from "./change-list";
 import { FailureNotice } from "./failure-notice";
 import { ConfigSheet, PanelBody, PanelHeader } from "./panel-layout";
-import { CommentField, InProgress, RestartButton, RestartWarning } from "./publish-parts";
+import {
+  CommentField,
+  ConfirmBox,
+  InProgress,
+  RestartButton,
+  RestartWarning,
+} from "./publish-parts";
 import { treeKey } from "./tree-lookup";
 import { useConfigWrite } from "./use-config-write";
 
@@ -27,6 +34,31 @@ type Target = { version: number; expected: number };
 function useRollbackTexts() {
   const { t } = useTranslation();
   return { other: t("config.versions.failed"), locked: t("config.versions.locked") };
+}
+
+/** Lo que recibe el edge y, aparte, lo que solo cambia en el central. */
+function Changes({
+  changes,
+  catalogChanges,
+}: {
+  changes: ConfigChange[];
+  catalogChanges: ConfigChange[] | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ChangeList changes={changes} empty={t("config.versions.noEdgeChanges")} />
+      {catalogChanges === null && (
+        <p className="text-sm text-muted-foreground">{t("config.versions.noCatalog")}</p>
+      )}
+      {!!catalogChanges?.length && (
+        <>
+          <p className="text-sm font-medium">{t("config.versions.catalogChanges")}</p>
+          <ChangeList changes={catalogChanges} />
+        </>
+      )}
+    </>
+  );
 }
 
 function RollbackConfirm({
@@ -50,17 +82,33 @@ function RollbackConfirm({
   const [comment, setComment] = useState("");
   const { busy, failure, write } = useConfigWrite(onLocked);
   const texts = useRollbackTexts();
+  /** El borrador que la persona aceptó perder: si cambia, hay que aceptarlo de nuevo. */
+  const [accepted, setAccepted] = useState<string | null>(null);
+  const query = useQuery({
+    queryKey: ["config", "rollback-preview", edge, target.version, target.expected],
+    queryFn: () => configApi.rollbackPreview(edge, target.version),
+    refetchOnMount: "always",
+    gcTime: 0,
+  });
+  // Mientras se relee no vale lo anterior: puede faltar algo que se va a perder.
+  const preview = query.isFetching && !busy ? undefined : query.data;
+  const discards = !!preview?.discarded.length;
+  const ready = !!preview && (!discards || accepted === preview.draft_hash);
 
   async function rollback() {
+    if (!preview) return;
     const result = await write(async () => {
       try {
         return await configApi.rollback(edge, {
           version: target.version,
           expected_version: target.expected,
+          draft_hash: preview.draft_hash,
           comment: comment.trim() || undefined,
         });
       } catch (error) {
-        if (readConfigError(error)?.code === "version_changed") onStale(error);
+        const code = readConfigError(error)?.code;
+        if (code === "version_changed") onStale(error);
+        if (code === "draft_changed") void query.refetch();
         throw error;
       }
     });
@@ -75,9 +123,42 @@ function RollbackConfirm({
             {t("config.versions.confirmTitle", { version: target.version })}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {t("config.versions.confirmHelp", { version: target.version })}
+            {t(
+              preview?.restores_draft === false
+                ? "config.versions.confirmHelpNoDraft"
+                : "config.versions.confirmHelp",
+              { version: target.version }
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {query.isError && !query.isFetching && (
+          <div role="alert" className="grid justify-items-start gap-2 text-sm text-destructive">
+            <p>{t("config.versions.changesError")}</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
+              {t("config.review.retry")}
+            </Button>
+          </div>
+        )}
+        {query.isFetching && !busy && (
+          <p className="text-sm text-muted-foreground">{t("config.page.loading")}</p>
+        )}
+        {preview && discards && (
+          <section className="grid gap-2 rounded-md border border-warning p-3">
+            <h3 className="text-sm font-medium text-warning">{t("config.versions.discarded")}</h3>
+            <ChangeList changes={preview.discarded} />
+            <ConfirmBox
+              checked={accepted === preview.draft_hash}
+              onChange={(checked) => setAccepted(checked ? preview.draft_hash : null)}
+              label={t("config.versions.acceptDiscard")}
+            />
+          </section>
+        )}
+        {preview && (
+          <section className="grid gap-2">
+            <h3 className="text-sm font-medium">{t("config.versions.willChange")}</h3>
+            <Changes changes={preview.changes} catalogChanges={preview.catalog_changes} />
+          </section>
+        )}
         <RestartWarning online={online} />
         <CommentField value={comment} onChange={setComment} />
         <FailureNotice failure={failure} busy={busy} onUnlock={onLocked} texts={texts} />
@@ -85,7 +166,7 @@ function RollbackConfirm({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>{t("config.unlock.cancel")}</AlertDialogCancel>
           <RestartButton
-            disabled={busy}
+            disabled={busy || !ready}
             onConfirm={() => void rollback()}
             label={t("config.versions.confirm")}
           />
@@ -113,18 +194,47 @@ function previousVersion(versions: ConfigVersion[]): ConfigVersion | undefined {
   );
 }
 
+function VersionChanges({ edge, version, id }: { edge: string; version: number; id: string }) {
+  const { t } = useTranslation();
+  // Una versión guardada no cambia nunca.
+  const query = useQuery({
+    queryKey: ["config-version-changes", edge, version],
+    queryFn: () => configApi.versionChanges(edge, version),
+    staleTime: Infinity,
+  });
+  return (
+    <div id={id} className="grid w-full gap-3 border-t pt-3">
+      {query.isPending && (
+        <p className="text-sm text-muted-foreground">{t("config.page.loading")}</p>
+      )}
+      {query.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("config.versions.changesError")}
+        </p>
+      )}
+      {query.data && (
+        <Changes changes={query.data.changes} catalogChanges={query.data.catalog_changes} />
+      )}
+    </div>
+  );
+}
+
 function Version({
+  edge,
   version,
   current,
   disabled,
   onRollback,
 }: {
+  edge: string;
   disabled: boolean;
   version: ConfigVersion;
   current: boolean;
   onRollback: () => void;
 }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
     <li className="grid justify-items-start gap-1 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -137,11 +247,35 @@ function Version({
         <time dateTime={version.created_at}>{formatServerDateTime(version.created_at)}</time>
       </p>
       {version.comment && <p className="break-words whitespace-pre-wrap">{version.comment}</p>}
-      {!current && (
-        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onRollback}>
-          {t("config.versions.rollbackTo", { version: version.version })}
-        </Button>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {/* La inicial no tiene con qué compararse. */}
+        {version.kind !== "baseline" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            onClick={() => setOpen(!open)}
+          >
+            {t(open ? "config.versions.hideChanges" : "config.versions.showChanges", {
+              version: version.version,
+            })}
+          </Button>
+        )}
+        {!current && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={onRollback}
+          >
+            {t("config.versions.rollbackTo", { version: version.version })}
+          </Button>
+        )}
+      </div>
+      {open && <VersionChanges edge={edge} version={version.version} id={id} />}
     </li>
   );
 }
@@ -213,6 +347,7 @@ export function VersionsSheet({
           {versions.map((version) => (
             <Version
               key={version.version}
+              edge={edge}
               version={version}
               current={version.version === current}
               disabled={reloading}

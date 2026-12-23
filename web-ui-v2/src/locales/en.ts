@@ -123,6 +123,7 @@ export const en = {
       before: "Before",
       after: "After",
       entity: {
+        edge: "Edge",
         connection: "Connection",
         device: "Device",
         tag: "Tag",
@@ -183,7 +184,19 @@ export const en = {
       rollbackTo: "Go back to version {{version}}",
       confirmTitle: "Go back to version {{version}}?",
       confirmHelp:
-        "The content of version {{version}} will be published as a new version. The draft is kept: the differences will remain as unapplied changes.",
+        "The content of version {{version}} will be published as a new version, and the configuration edited in this panel will match it. What was created later is not deleted: it is disabled.",
+      confirmHelpNoDraft:
+        "The content of version {{version}} will be published as a new version. That version was saved without a copy of the draft, so the draft is kept: the differences will remain as unapplied changes.",
+      showChanges: "Show changes in version {{version}}",
+      hideChanges: "Hide changes in version {{version}}",
+      changesError: "Could not load the changes.",
+      noEdgeChanges: "The edge receives the same configuration.",
+      catalogChanges: "Changes not sent to the edge",
+      noCatalog:
+        "This comparison leaves out the changes not sent to the edge: they were not saved.",
+      willChange: "What will change",
+      discarded: "Unapplied changes that will be lost",
+      acceptDiscard: "I understand these changes will be lost",
       confirm: "Yes, go back",
       going: "Going back to version {{version}}… Wait for the central server to answer.",
       noPrevious: "There is no previous version to go back to.",
@@ -219,6 +232,12 @@ export const en = {
         address: "The address does not match this driver's format.",
       },
       json: {
+        section: "Advanced configuration",
+        about: {
+          connection: "What this form does not show is configured as JSON.",
+          device: "What this form does not show is configured as JSON.",
+          tag: "Automations, printing and value processing (pipeline) are not in this form: they are configured as JSON.",
+        },
         open: "Edit as JSON",
         close: "Back to the form",
         discard: "Discard the JSON and go back to the form",

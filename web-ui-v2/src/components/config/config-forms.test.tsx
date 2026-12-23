@@ -686,6 +686,18 @@ describe("agregar equipo", () => {
     expect(field("Código")).toHaveValue("tag_th_b01_hum");
     expect(writes).toEqual([]);
   });
+
+  it("en un tag nuevo el JSON muestra los valores del formulario", async () => {
+    renderWorkspace();
+    await userEvent.click(await screen.findByRole("button", { name: "Agregar tag a TH-B01" }));
+    expect(screen.getByRole("region", { name: "Configuración avanzada" })).toHaveTextContent(
+      "automatizaciones"
+    );
+    await press("Editar como JSON");
+
+    const text = (field("Configuración en JSON") as HTMLTextAreaElement).value;
+    expect(JSON.parse(text)).toEqual({ update_mode: "polling", interval_ms: 1000 });
+  });
 });
 
 describe("edges", () => {

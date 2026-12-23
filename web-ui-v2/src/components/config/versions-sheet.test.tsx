@@ -5,6 +5,7 @@ import { useConfigSession } from "@/store/config-session";
 import {
   fakeCentral,
   press,
+  rename,
   renderWorkspace,
   summary,
   version,
@@ -33,7 +34,12 @@ async function openHistory() {
 }
 
 const confirmDialog = () => screen.findByRole("alertdialog");
-const confirm = () => screen.getByRole("button", { name: "Sí, volver" });
+/** Espera la vista previa: sin ella no se puede confirmar. */
+const confirm = async () => {
+  const button = await screen.findByRole("button", { name: "Sí, volver" });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+};
 
 describe("historial de versiones", () => {
   it("lista las versiones con la vigente marcada, sin pedir clave", async () => {
@@ -43,18 +49,21 @@ describe("historial de versiones", () => {
     const [current, previous, first] = within(sheet).getAllByRole("listitem");
     expect(current).toHaveTextContent("Versión 3");
     expect(current).toHaveTextContent("Vigente");
-    expect(within(current!).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(current!).queryByRole("button", { name: /^Volver/ })).not.toBeInTheDocument();
+    expect(within(first!).queryByRole("button", { name: /cambios/ })).not.toBeInTheDocument();
     expect(previous).toHaveTextContent("Cambio de IP");
     expect(previous).toHaveTextContent("Ana");
     expect(first).toHaveTextContent("Configuración inicial");
   });
 
-  it("volver atrás pide confirmación y aclara que el borrador se conserva", async () => {
+  it("volver atrás pide confirmación y muestra qué va a cambiar", async () => {
     await openHistory();
     await press("Volver a la versión 2");
 
     const dialog = await confirmDialog();
-    expect(dialog).toHaveTextContent("El borrador se conserva");
+    expect(dialog).toHaveTextContent("la configuración que se edita en el panel quedará igual");
+    await waitFor(() => expect(dialog).toHaveTextContent("AntesDosDespuésUno"));
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(dialog).toHaveTextContent(
       "Se reiniciará el edge y todas sus conexiones se interrumpirán unos segundos"
     );
@@ -65,12 +74,76 @@ describe("historial de versiones", () => {
 
     await press("Volver a la versión 2");
     await userEvent.type(screen.getByLabelText("Comentario (opcional)"), "No arrancó");
-    await userEvent.dblClick(confirm());
+    await userEvent.dblClick(await confirm());
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(central.writes).toEqual([
-      { path: ROLLBACK, body: { version: 2, expected_version: 3, comment: "No arrancó" } },
+      {
+        path: ROLLBACK,
+        body: { version: 2, expected_version: 3, draft_hash: "d1", comment: "No arrancó" },
+      },
     ]);
+  });
+
+  it("muestra los cambios de una versión y aparte los que no van al edge", async () => {
+    const sheet = await openHistory();
+    const show = within(sheet).getByRole("button", { name: "Ver cambios de la versión 3" });
+    expect(central.gets.some((path) => path.endsWith("/changes"))).toBe(false);
+    await userEvent.click(show);
+
+    const item = within(sheet).getAllByRole("listitem")[0]!;
+    await waitFor(() => expect(item).toHaveTextContent("AntesUnoDespuésDos"));
+    expect(item).toHaveTextContent("Cambios que no van al edge");
+    expect(item).toHaveTextContent("AntesSalaDespuésSala norte");
+    expect(central.gets).toContain("/api/config/edges/th-mp01/versions/3/changes");
+
+    await press("Ocultar cambios de la versión 3");
+    expect(item).not.toHaveTextContent("AntesUno");
+  });
+
+  it("si hay cambios sin aplicar, exige aceptar que se pierden", async () => {
+    central.preview = { ...central.preview, discarded: [rename("Dos", "Tres")] };
+    await openHistory();
+    await press("Volver a la versión 2");
+    const dialog = await confirmDialog();
+    const accept = await within(dialog).findByRole("checkbox");
+
+    expect(dialog).toHaveTextContent("Cambios sin aplicar que se van a perder");
+    expect(dialog).toHaveTextContent("AntesDosDespuésTres");
+    expect(within(dialog).getByRole("button", { name: "Sí, volver" })).toBeDisabled();
+    await userEvent.click(accept);
+
+    // Otra persona edita: se relee y hay que aceptar de nuevo.
+    central.replies.push({
+      status: 409,
+      body: { code: "draft_changed", message: "Cambió lo que no se aplicó." },
+    });
+    central.preview = {
+      ...central.preview,
+      discarded: [rename("Dos", "Cuatro")],
+      draft_hash: "d2",
+    };
+    await userEvent.click(await confirm());
+    await waitFor(() => expect(dialog).toHaveTextContent("AntesDosDespuésCuatro"));
+    expect(dialog).toHaveTextContent("Cambió lo que no se aplicó.");
+    expect(within(dialog).getByRole("checkbox")).not.toBeChecked();
+    await userEvent.click(within(dialog).getByRole("checkbox"));
+    await userEvent.click(await confirm());
+
+    await waitFor(() => expect(central.writes).toHaveLength(2));
+    expect(central.writes[1]!.body).toMatchObject({ draft_hash: "d2" });
+  });
+
+  it("avisa si la versión no puede restaurar el borrador", async () => {
+    central.preview = { ...central.preview, restores_draft: false, draft_hash: null };
+    await openHistory();
+    await press("Volver a la versión 2");
+    await waitFor(async () =>
+      expect(await confirmDialog()).toHaveTextContent("el borrador se conserva")
+    );
+    await userEvent.click(await confirm());
+    await waitFor(() => expect(central.writes).toHaveLength(1));
+    expect(central.writes[0]!.body).toMatchObject({ draft_hash: null });
   });
 
   it("version_changed recarga y pide confirmar de nuevo", async () => {
@@ -81,7 +154,7 @@ describe("historial de versiones", () => {
     const sheet = await openHistory();
     await press("Volver a la versión 2");
     central.versions = [version(4), ...central.versions];
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
 
     await waitFor(() => expect(sheet).toHaveTextContent("Versión 4"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -89,20 +162,20 @@ describe("historial de versiones", () => {
     expect(central.writes).toHaveLength(1);
 
     await press("Volver a la versión 2");
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
     await waitFor(() => expect(central.writes).toHaveLength(2));
-    expect(central.writes[1]!.body).toEqual({ version: 2, expected_version: 4 });
+    expect(central.writes[1]!.body).toEqual({ version: 2, expected_version: 4, draft_hash: "d1" });
   });
 
   it("busy deja la confirmación abierta para reintentar", async () => {
     central.replies.push({ status: 503, body: { code: "busy", message: "Espere unos segundos." } });
     await openHistory();
     await press("Volver a la versión 2");
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
 
     const dialog = await confirmDialog();
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Espere unos segundos.");
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
     await waitFor(() => expect(central.writes).toHaveLength(2));
   });
 
@@ -116,7 +189,7 @@ describe("historial de versiones", () => {
     await press("Volver a la versión 2");
     const dialog = await confirmDialog();
 
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
 
     expect(within(dialog).getByRole("status")).toHaveTextContent("Volviendo a la versión 2…");
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
@@ -148,7 +221,7 @@ describe("historial de versiones", () => {
       if (path.endsWith("/versions")) await held;
       return answer(path, init);
     });
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     const button = within(sheet).getByRole("button", { name: "Volver a la versión 2" });
@@ -164,7 +237,7 @@ describe("historial de versiones", () => {
     });
     await openHistory();
     await press("Volver a la versión 2");
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
 
     expect(await screen.findByText("Cambió la fila.")).toBeInTheDocument();
     expect(
@@ -176,7 +249,7 @@ describe("historial de versiones", () => {
     useConfigSession.setState({ operator: null, key: null });
     await openHistory();
     await press("Volver a la versión 2");
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
 
     expect(screen.getByRole("dialog", { name: "Desbloquear la edición" })).toBeInTheDocument();
     expect(central.writes).toEqual([]);
@@ -191,10 +264,10 @@ describe("una versión que no se aplicó", () => {
 
     expect(await confirmDialog()).toHaveTextContent("¿Volver a la versión 2?");
     expect(central.writes).toEqual([]);
-    await userEvent.click(confirm());
+    await userEvent.click(await confirm());
 
     await waitFor(() => expect(central.writes).toHaveLength(1));
-    expect(central.writes[0]!.body).toEqual({ version: 2, expected_version: 3 });
+    expect(central.writes[0]!.body).toEqual({ version: 2, expected_version: 3, draft_hash: "d1" });
   });
 
   it("si se cancela, la confirmación no vuelve a abrirse sola", async () => {

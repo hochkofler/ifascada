@@ -74,7 +74,7 @@ export const edgeTreeSchema = z.object({
   orphan_devices: z.array(deviceNodeSchema),
 });
 
-const entitySchema = z.enum(["connection", "device", "tag", "automation"]);
+const entitySchema = z.enum(["edge", "connection", "device", "tag", "automation"]);
 
 export const configChangeSchema = z.object({
   entity: entitySchema,
@@ -107,6 +107,24 @@ export const configVersionSchema = z.object({
   author: z.string(),
   comment: z.string().nullable(),
   created_at: z.string(),
+});
+
+export const versionChangesSchema = z.object({
+  /** `null` en la primera: no hay con qué compararla. */
+  previous_version: z.number().nullable(),
+  changes: z.array(configChangeSchema),
+  /** Los que el edge no recibe; `null` si alguna de las dos no los guardó. */
+  catalog_changes: z.array(configChangeSchema).nullable(),
+});
+
+export const rollbackPreviewSchema = z.object({
+  current_version: z.number(),
+  changes: z.array(configChangeSchema),
+  catalog_changes: z.array(configChangeSchema).nullable(),
+  /** Lo editado y no aplicado, que se pierde al volver. */
+  discarded: z.array(configChangeSchema),
+  restores_draft: z.boolean(),
+  draft_hash: z.string().nullable(),
 });
 
 export const writeResultSchema = z.object({ code: z.string(), revision: z.string() });

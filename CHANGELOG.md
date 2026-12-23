@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Sin publicar]
 
 ### Agregado
-- Configuración de edges, conexiones, equipos y tags desde la web, con borrador, revisión antes de aplicar, historial de versiones y vuelta atrás.
+- Configuración de edges, conexiones, equipos y tags desde la web, con borrador, revisión antes de aplicar, historial de versiones con sus cambios y vuelta atrás, que también restaura el borrador.
 - `CENTRAL_CONFIG_EDIT_KEY`: clave para editar desde el panel. Vacía, el panel es de solo lectura.
 - El agente informa su versión y los drivers que tiene.
 

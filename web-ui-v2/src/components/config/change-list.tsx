@@ -19,6 +19,7 @@ const FIELD_LABELS: Record<string, string> = {
   "transport.serial.port": "config.form.connection.serialPort",
   "transport.serial.baud_rate": "config.form.connection.baudRate",
   "modbus.slave_id": "config.form.device.slaveId",
+  canonical: "config.form.tag.canonical",
   source: "config.form.address.title",
   value_type: "config.form.tag.valueType",
   unit: "config.form.tag.unit",
@@ -96,11 +97,11 @@ function Change({ change }: { change: ConfigChange }) {
   );
 }
 
-/** Lo que cambia al aplicar, por elemento. */
-export function ChangeList({ changes }: { changes: ConfigChange[] }) {
+/** Lo que cambia, por elemento. */
+export function ChangeList({ changes, empty }: { changes: ConfigChange[]; empty?: string }) {
   const { t } = useTranslation();
   if (changes.length === 0) {
-    return <p className="text-sm text-muted-foreground">{t("config.review.noChanges")}</p>;
+    return <p className="text-sm text-muted-foreground">{empty ?? t("config.review.noChanges")}</p>;
   }
   return (
     <div className="grid gap-3">

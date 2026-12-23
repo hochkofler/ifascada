@@ -5,6 +5,8 @@ import {
   configErrorSchema,
   configReviewSchema,
   configVersionSchema,
+  rollbackPreviewSchema,
+  versionChangesSchema,
   edgeSummarySchema,
   edgeTreeSchema,
   okResultSchema,
@@ -67,7 +69,13 @@ export type PublishRequest = {
   comment?: string;
   confirm_drivers: boolean;
 };
-export type RollbackRequest = { version: number; expected_version: number; comment?: string };
+export type RollbackRequest = {
+  version: number;
+  expected_version: number;
+  /** El de la vista previa que vio la persona. */
+  draft_hash: string | null;
+  comment?: string;
+};
 
 type Collection = "connections" | "devices" | "tags";
 
@@ -127,6 +135,10 @@ export const configApi = {
   getTree: (edge: string) => getParsed(edgePath(edge), edgeTreeSchema),
   review: (edge: string) => getParsed(`${edgePath(edge)}/review`, configReviewSchema),
   versions: (edge: string) => getParsed(`${edgePath(edge)}/versions`, z.array(configVersionSchema)),
+  versionChanges: (edge: string, version: number) =>
+    getParsed(`${edgePath(edge)}/versions/${version}/changes`, versionChangesSchema),
+  rollbackPreview: (edge: string, version: number) =>
+    getParsed(`${edgePath(edge)}/versions/${version}/rollback-preview`, rollbackPreviewSchema),
 
   /** Comprueba una clave que todavia no esta guardada, sin tocar la sesion. */
   async checkSession(operator: string, key: string): Promise<void> {

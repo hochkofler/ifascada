@@ -57,7 +57,7 @@ pub(super) async fn review_draft<C: GenericClient>(
     })
 }
 
-async fn payload_or_empty<C: GenericClient>(
+pub(super) async fn payload_or_empty<C: GenericClient>(
     c: &C,
     edge_code: &str,
     mode: PayloadMode,

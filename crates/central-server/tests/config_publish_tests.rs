@@ -58,13 +58,36 @@ impl Api {
                "confirm_drivers": confirm})
     }
 
+    /// Con el borrador que muestra la vista previa en este momento.
     async fn rollback(&self, edge: &str, version: i32, expected: i32) -> (u16, Value) {
+        let url = format!("{}/api/config/edges/{edge}/versions/{version}/rollback-preview", self.base);
+        let preview = read(self.http.get(url).send().await.expect("response")).await.1;
+        self.rollback_seen(edge, version, expected, &preview["draft_hash"]).await
+    }
+
+    async fn rollback_seen(&self, edge: &str, version: i32, expected: i32, seen: &Value) -> (u16, Value) {
         self.write(
             Method::POST,
             &format!("{edge}/rollback"),
-            json!({"version": version, "expected_version": expected, "comment": null}),
+            json!({"version": version, "expected_version": expected, "draft_hash": seen,
+                   "comment": null}),
         )
         .await
+    }
+
+    async fn preview(&self, edge: &str, version: i32) -> Value {
+        self.get(&format!("config/edges/{edge}/versions/{version}/rollback-preview")).await
+    }
+
+    async fn changes(&self, edge: &str, version: i32) -> Value {
+        self.get(&format!("config/edges/{edge}/versions/{version}/changes")).await
+    }
+
+    async fn rename_device(&self, edge: &str, device: &str, name: &str) {
+        let tree = self.get(&format!("config/edges/{edge}")).await;
+        let revision = &tree["connections"][0]["devices"][0]["revision"];
+        let path = format!("{edge}/devices/{device}");
+        self.ok(Method::PATCH, &path, json!({"revision": revision, "name": name})).await;
     }
 
     async fn get(&self, path: &str) -> Value {
@@ -341,6 +364,8 @@ async fn publicar_no_deshace_una_vuelta_atras_que_no_se_reviso() {
     let seen = api.reviewed(&s.edge, true).await;
     assert_eq!(seen["base_version"], 3);
     assert_eq!(api.rollback(&s.edge, 2, 3).await.0, 200);
+    // Otra persona repite la edicion: el borrador es el mismo, pero ya se compara con otra version.
+    api.rename_tag(&s.edge, &s.tag, "Tres").await;
     let before = (
         versions(&db, &s.edge).await,
         orders(&db, &s.edge).await,
@@ -631,7 +656,6 @@ async fn volver_atras() {
     let v2 = api.publish_now(&s.edge).await;
     api.rename_tag(&s.edge, &s.tag, "Dos").await;
     api.publish_now(&s.edge).await;
-    let draft = api.review(&s.edge).await["draft_hash"].clone();
 
     let (status, body) = api.rollback(&s.edge, 2, 3).await;
 
@@ -646,11 +670,10 @@ async fn volver_atras() {
     assert_eq!((last_order.0, last_order.4), (format!("cfg-{}-v4", s.edge), false));
 
     let review = api.review(&s.edge).await;
-    assert_eq!(review["draft_hash"], draft, "el borrador no cambia");
-    assert_eq!(review["changes"][0]["fields"][0]["before"], "Uno");
-    assert_eq!(review["changes"][0]["fields"][0]["after"], "Dos");
+    assert_eq!(review["changes"], json!([]), "nada por aplicar que deshaga la vuelta");
+    assert_eq!(review["draft_hash"], v2["config_hash"], "el borrador arma los mismos bytes");
     let summary = api.summary(&s.edge).await;
-    assert_eq!((&summary["published_version"], &summary["pending_changes"]), (&json!(4), &json!(1)));
+    assert_eq!((&summary["published_version"], &summary["pending_changes"]), (&json!(4), &json!(0)));
 
     let list = api.get(&format!("config/edges/{}/versions", s.edge)).await;
     let list = list.as_array().unwrap();
@@ -663,6 +686,194 @@ async fn volver_atras() {
         json!({"version": 4, "kind": "rollback", "source_version": 2, "author": "Ana",
                "config_hash": v2["config_hash"], "comment": null, "created_at": null})
     );
+}
+
+fn field(path: &str, before: &str, after: &str) -> Value {
+    json!({"path": path, "before": before, "after": after})
+}
+
+#[tokio::test]
+async fn el_historial_muestra_los_cambios_de_cada_version() {
+    let Some((db, api)) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    api.rename_tag(&s.edge, &s.tag, "Uno").await;
+    api.publish_now(&s.edge).await;
+    api.rename_tag(&s.edge, &s.tag, "Dos").await;
+    api.rename_device(&s.edge, &s.device, "Balanza nueva").await;
+    api.publish_now(&s.edge).await;
+
+    assert_eq!(
+        api.changes(&s.edge, 3).await,
+        json!({"previous_version": 2,
+               "changes": [{"entity": "tag", "code": s.tag, "kind": "changed",
+                            "fields": [field("name", "Uno", "Dos")]}],
+               "catalog_changes": [{"entity": "device", "code": s.device, "kind": "changed",
+                                    "fields": [field("name", &s.device, "Balanza nueva")]}]})
+    );
+    assert_eq!(
+        api.changes(&s.edge, 1).await,
+        json!({"previous_version": null, "changes": [], "catalog_changes": []})
+    );
+    api.rollback(&s.edge, 2, 3).await;
+    let back = api.changes(&s.edge, 4).await;
+    assert_eq!(back["changes"][0]["fields"], json!([field("name", "Dos", "Uno")]));
+    assert_eq!(
+        back["catalog_changes"][0]["fields"],
+        json!([field("name", "Balanza nueva", &s.device)])
+    );
+
+    let url = format!("{}/api/config/edges/{}/versions/9/changes", api.base, s.edge);
+    let got = read(api.http.get(url).send().await.expect("response")).await;
+    assert_error(&got, 404, "not_found");
+}
+
+#[tokio::test]
+async fn volver_atras_avisa_lo_que_se_descarta() {
+    let Some((db, api)) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    for name in ["Uno", "Dos"] {
+        api.rename_tag(&s.edge, &s.tag, name).await;
+        api.publish_now(&s.edge).await;
+    }
+    assert_eq!(api.preview(&s.edge, 2).await["discarded"], json!([]));
+    api.rename_tag(&s.edge, &s.tag, "Tres").await;
+    api.rename_device(&s.edge, &s.device, "Sin aplicar").await;
+
+    let preview = api.preview(&s.edge, 2).await;
+
+    assert_eq!((&preview["current_version"], &preview["restores_draft"]), (&json!(3), &json!(true)));
+    assert_eq!(preview["changes"][0]["fields"], json!([field("name", "Dos", "Uno")]));
+    let discarded = preview["discarded"].as_array().unwrap();
+    assert_eq!(discarded.len(), 2);
+    assert_eq!(discarded[0]["fields"], json!([field("name", "Dos", "Tres")]));
+    assert_eq!(discarded[1]["fields"], json!([field("name", &s.device, "Sin aplicar")]));
+
+    // Alguien edita entre la vista previa y la confirmacion.
+    api.rename_device(&s.edge, &s.device, "Otra persona").await;
+    let got = api.rollback_seen(&s.edge, 2, 3, &preview["draft_hash"]).await;
+    assert_error(&got, 409, "draft_changed");
+    assert_error(&api.rollback_seen(&s.edge, 2, 3, &Value::Null).await, 409, "draft_changed");
+    assert_eq!(versions(&db, &s.edge).await.len(), 3);
+    let tree = api.get(&format!("config/edges/{}", s.edge)).await;
+    assert_eq!(tree["connections"][0]["devices"][0]["name"], "Otra persona");
+}
+
+#[tokio::test]
+async fn volver_atras_restaura_todo_el_borrador_sin_borrar() {
+    let Some((db, api)) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    let edge = &s.edge;
+    let new_tag = |code: String, name: &str, n: i64| {
+        json!({"code": code, "name": name, "device_code": s.device, "value_type": "float",
+               "canonical": format!("PA01.LN01.AR01.X{}.TG.PV", n % 100_000_000_000_000),
+               "source": "scale:compound", "unit": "kg",
+               "metadata_json": {"automations": [{"id": "a1"}]}})
+    };
+    let (n1, n2) = (nonce() as i64, nonce() as i64 + 7);
+    let (second, later) = (format!("tag-b-{n1}"), format!("tag-c-{n2}"));
+    let path = format!("{edge}/tags");
+    api.ok(Method::POST, &path, new_tag(second.clone(), "Segundo", n1)).await;
+    let v2 = api.publish_now(edge).await;
+
+    // Los dos canonicos se intercambian, un tag se desactiva y se agregan un tag y una conexion.
+    let canonicals = "SELECT tag_code, tag_code_canonical FROM tags WHERE tag_code = ANY($1) ORDER BY id";
+    let codes = vec![s.tag.clone(), second.clone()];
+    let read_canonicals = || async {
+        let rows = db.query(canonicals, &[&codes]).await.expect("tags");
+        rows.iter().map(|r| r.get::<_, String>(1)).collect::<Vec<_>>()
+    };
+    let original = read_canonicals().await;
+    for (tag, canonical) in [
+        (&s.tag, "PA01.LN01.AR01.TEMPORAL.TG.PV"),
+        (&second, original[0].as_str()),
+        (&s.tag, original[1].as_str()),
+    ] {
+        db.execute("UPDATE tags SET tag_code_canonical = $2 WHERE tag_code = $1", &[tag, &canonical])
+            .await
+            .expect("canonical");
+    }
+    disable_tag(&db, &second).await;
+    api.ok(Method::POST, &path, new_tag(later.clone(), "Posterior", n2)).await;
+    let connection = api.add_connection(edge, "S7").await;
+    api.publish_now(edge).await;
+
+    let (status, body) = api.rollback(edge, 2, 3).await;
+
+    assert_eq!((status, &body["config_hash"]), (200, &v2["config_hash"]));
+    let review = api.review(edge).await;
+    assert_eq!((&review["changes"], &review["draft_hash"]), (&json!([]), &v2["config_hash"]));
+    assert_eq!(read_canonicals().await, original);
+    let tree = api.get(&format!("config/edges/{edge}")).await;
+    let tags = tree["connections"][0]["devices"][0]["tags"].as_array().unwrap();
+    let states: Vec<_> = tags.iter().map(|t| (t["code"].clone(), t["enabled"].clone())).collect();
+    assert_eq!(
+        states,
+        [(json!(s.tag), json!(true)), (json!(second), json!(true)), (json!(later), json!(false))],
+        "lo posterior queda, desactivado"
+    );
+    assert_eq!(tree["connections"][1]["code"], json!(connection));
+    assert_eq!(tree["connections"][1]["enabled"], json!(false));
+
+    // Y se puede volver a la que se dejo.
+    let (status, _) = api.rollback(edge, 3, 4).await;
+    assert_eq!(status, 200);
+    assert_eq!(api.review(edge).await["changes"], json!([]));
+    let tree = api.get(&format!("config/edges/{edge}")).await;
+    assert_eq!(tree["connections"][1]["enabled"], json!(true));
+}
+
+#[tokio::test]
+async fn volver_atras_recupera_lo_borrado() {
+    let Some((db, api)) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    let edge = &s.edge;
+    let connection = api.add_connection(edge, "S7").await;
+    let read_node = || async {
+        let tree = api.get(&format!("config/edges/{edge}")).await;
+        tree["connections"].as_array().unwrap().iter().find(|c| c["code"] == json!(connection)).cloned()
+    };
+    // Desactivada al publicar: no viaja al edge y por eso se puede borrar.
+    let path = format!("{edge}/connections/{connection}");
+    let revision = read_node().await.unwrap()["revision"].clone();
+    api.ok(Method::PATCH, &path, json!({"revision": revision, "enabled": false})).await;
+    api.rename_tag(edge, &s.tag, "Uno").await;
+    api.publish_now(edge).await;
+    let revision = read_node().await.unwrap()["revision"].as_str().unwrap().to_string();
+    api.ok(Method::DELETE, &format!("{path}?revision={revision}"), json!({})).await;
+    api.rename_tag(edge, &s.tag, "Dos").await;
+    api.publish_now(edge).await;
+    let removed = api.changes(edge, 3).await["catalog_changes"].clone();
+    assert_eq!((&removed[0]["code"], &removed[0]["kind"]), (&json!(connection), &json!("removed")));
+
+    assert_eq!(api.rollback(edge, 2, 3).await.0, 200);
+
+    let node = read_node().await.expect("vuelve");
+    assert_eq!((&node["enabled"], &node["metadata_json"]["transport"]["host"]), (&json!(false), &json!("10.0.0.9")));
+}
+
+#[tokio::test]
+async fn una_version_sin_copia_del_catalogo_no_toca_el_borrador() {
+    let Some((db, api)) = setup().await else { return };
+    let s = seed_scale_edge(&db).await;
+    for name in ["Uno", "Dos"] {
+        api.rename_tag(&s.edge, &s.tag, name).await;
+        api.publish_now(&s.edge).await;
+    }
+    db.execute(
+        "UPDATE edge_config_versions SET catalog_json = NULL
+         WHERE version = 2 AND edge_id = (SELECT id FROM edges WHERE edge_code = $1)",
+        &[&s.edge],
+    )
+    .await
+    .expect("old version");
+
+    let preview = api.preview(&s.edge, 2).await;
+    assert_eq!((&preview["restores_draft"], &preview["draft_hash"]), (&json!(false), &Value::Null));
+    assert_eq!(api.changes(&s.edge, 3).await["catalog_changes"], Value::Null);
+    assert_eq!(api.rollback(&s.edge, 2, 3).await.0, 200);
+
+    let review = api.review(&s.edge).await;
+    assert_eq!(review["changes"][0]["fields"], json!([field("name", "Uno", "Dos")]));
 }
 
 #[tokio::test]
