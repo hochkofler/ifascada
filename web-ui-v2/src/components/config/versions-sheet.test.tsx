@@ -106,6 +106,72 @@ describe("historial de versiones", () => {
     await waitFor(() => expect(central.writes).toHaveLength(2));
   });
 
+  it.each([
+    ["se acepta", { body: { version: 4, config_hash: "h4" } }],
+    ["se rechaza", { status: 503, body: { code: "busy", message: "Espere unos segundos." } }],
+  ])("mientras se vuelve no se puede cerrar; después %s", async (outcome, reply) => {
+    let answer!: (value: typeof reply) => void;
+    central.replies.push(new Promise((resolve) => (answer = resolve)));
+    await openHistory();
+    await press("Volver a la versión 2");
+    const dialog = await confirmDialog();
+
+    await userEvent.click(confirm());
+
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Volviendo a la versión 2…");
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    answer(reply);
+    if (outcome === "se acepta") {
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    } else {
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("Espere unos segundos.");
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    }
+    expect(central.writes).toHaveLength(1);
+  });
+
+  it("tras version_changed no se puede volver hasta releer la lista", async () => {
+    central.replies.push({
+      status: 409,
+      body: { code: "version_changed", message: "Se publicó otra versión." },
+    });
+    const sheet = await openHistory();
+    await press("Volver a la versión 2");
+    const answer = fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/versions")) await held;
+      return answer(path, init);
+    });
+    await userEvent.click(confirm());
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    const button = within(sheet).getByRole("button", { name: "Volver a la versión 2" });
+    expect(button).toBeDisabled();
+    release();
+    await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it("no ofrece recargar un registro ante un error que lo pediría en un formulario", async () => {
+    central.replies.push({
+      status: 409,
+      body: { code: "stale_revision", message: "Cambió la fila." },
+    });
+    await openHistory();
+    await press("Volver a la versión 2");
+    await userEvent.click(confirm());
+
+    expect(await screen.findByText("Cambió la fila.")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Cargar la versión actual" })
+    ).not.toBeInTheDocument();
+  });
+
   it("sin sesión pide desbloquear antes de volver", async () => {
     useConfigSession.setState({ operator: null, key: null });
     await openHistory();
@@ -140,6 +206,50 @@ describe("una versión que no se aplicó", () => {
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  const rollbackTo = (n: number, source: number, config_hash: string) =>
+    version(n, { kind: "rollback", source_version: source, config_hash });
+
+  it.each([
+    [
+      "si la vuelta atrás tampoco aplicó, no propone la que falló",
+      [rollbackTo(4, 2, "h2"), version(3), version(2), version(1)],
+      1,
+    ],
+    [
+      "si vuelve sobre otra vuelta atrás, mira desde la original",
+      [rollbackTo(5, 4, "h2"), rollbackTo(4, 2, "h2"), version(3), version(2), version(1)],
+      1,
+    ],
+    [
+      "salta las que tienen la misma configuración",
+      [version(3), version(2, { config_hash: "h3" }), version(1)],
+      1,
+    ],
+  ])("%s", async (_name, list, proposed) => {
+    central.edge = { ...summary, apply_state: "not_applied" };
+    central.versions = list;
+    renderWorkspace();
+    await press("Volver a la versión anterior");
+
+    expect(await confirmDialog()).toHaveTextContent(`¿Volver a la versión ${proposed}?`);
+  });
+
+  it.each([
+    ["una sola versión", [version(1)]],
+    ["una vuelta a la primera", [rollbackTo(3, 1, "h1"), version(2), version(1)]],
+  ])("con %s dice que no hay a cuál volver", async (_name, list) => {
+    central.edge = { ...summary, apply_state: "not_applied" };
+    central.versions = list;
+    renderWorkspace();
+    await press("Volver a la versión anterior");
+
+    const sheet = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(sheet).toHaveTextContent("No hay una versión anterior a la que volver.")
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("con el edge al día no se ofrece", async () => {

@@ -138,7 +138,9 @@ export const en = {
       retry: "Retry",
       loadError: "Could not load the changes.",
       draftChanged:
-        "The configuration changed while you were reviewing it. Check the changes again and press “Apply” to confirm.",
+        "The configuration changed while you were reviewing it. Check the changes again, tick the box and press “Apply”.",
+      reread: "I checked the new changes",
+      applying: "Applying… Wait for the central server to answer.",
       drivers: {
         unknown_one:
           "It cannot be checked that the agent of this edge has the driver {{drivers}}. Without it, the agent will not start with this configuration.",
@@ -150,6 +152,12 @@ export const en = {
           "The agent of this edge does not have the driver {{drivers}}. Update it before applying.",
         unsupported_other:
           "The agent of this edge does not have the drivers {{drivers}}. Update it before applying.",
+        unknownUnnamed:
+          "It cannot be checked that the agent of this edge has the driver this configuration uses. Without it, the agent will not start with it.",
+        confirmUnnamed:
+          "I confirm that the agent of this edge has the driver this configuration uses.",
+        unsupportedUnnamed:
+          "The agent of this edge does not have a driver this configuration uses. Update it before applying.",
       },
       failed: "Could not apply",
       locked: "The edit key is no longer valid. What you typed is kept: unlock and apply again.",
@@ -169,6 +177,8 @@ export const en = {
       confirmHelp:
         "The content of version {{version}} will be published as a new version. The draft is kept: the differences will remain as unapplied changes.",
       confirm: "Yes, go back",
+      going: "Going back to version {{version}}… Wait for the central server to answer.",
+      noPrevious: "There is no previous version to go back to.",
       loadError: "Could not load the version history.",
       failed: "Could not go back to the version",
       locked: "The edit key is no longer valid. What you typed is kept: unlock and try again.",

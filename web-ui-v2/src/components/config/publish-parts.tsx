@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -12,6 +13,34 @@ export function RestartWarning({ online }: { online: boolean }) {
     <div className="grid gap-1 text-sm">
       <p className="font-medium text-warning">{t("config.publish.restart")}</p>
       {!online && <p className="text-muted-foreground">{t("config.publish.edgeOff")}</p>}
+    </div>
+  );
+}
+
+/** Mientras el central responde no se puede cerrar: cancelar no detendría el reinicio. */
+export function InProgress({ text }: { text: string }) {
+  return (
+    <p role="status" className="text-sm font-medium">
+      {text}
+    </p>
+  );
+}
+
+/** Casilla que hay que marcar antes de poder reiniciar el edge. */
+export function ConfirmBox({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-2 text-sm">
+      <Checkbox id={id} checked={checked} onCheckedChange={(value) => onChange(value === true)} />
+      <label htmlFor={id}>{label}</label>
     </div>
   );
 }

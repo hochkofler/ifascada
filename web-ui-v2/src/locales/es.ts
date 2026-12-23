@@ -137,7 +137,9 @@ export const es = {
       retry: "Reintentar",
       loadError: "No se pudieron cargar los cambios.",
       draftChanged:
-        "La configuración cambió mientras la revisaba. Revise de nuevo los cambios y pulse «Aplicar» para confirmar.",
+        "La configuración cambió mientras la revisaba. Revise de nuevo los cambios, marque la casilla y pulse «Aplicar».",
+      reread: "Revisé los cambios nuevos",
+      applying: "Aplicando… Espere la respuesta del central.",
       drivers: {
         unknown_one:
           "No se puede comprobar que el agente de este edge tenga el driver {{drivers}}. Si no lo tiene, no podrá arrancar con esta configuración.",
@@ -149,6 +151,12 @@ export const es = {
           "El agente de este edge no tiene el driver {{drivers}}. Actualícelo antes de aplicar.",
         unsupported_other:
           "El agente de este edge no tiene los drivers {{drivers}}. Actualícelo antes de aplicar.",
+        unknownUnnamed:
+          "No se puede comprobar que el agente de este edge tenga el driver que usa esta configuración. Si no lo tiene, no podrá arrancar con ella.",
+        confirmUnnamed:
+          "Confirmo que el agente de este edge tiene el driver que usa esta configuración.",
+        unsupportedUnnamed:
+          "El agente de este edge no tiene un driver que usa esta configuración. Actualícelo antes de aplicar.",
       },
       failed: "No se pudo aplicar",
       locked:
@@ -169,6 +177,8 @@ export const es = {
       confirmHelp:
         "Se publicará el contenido de la versión {{version}} como una versión nueva. El borrador se conserva: las diferencias quedarán como cambios sin aplicar.",
       confirm: "Sí, volver",
+      going: "Volviendo a la versión {{version}}… Espere la respuesta del central.",
+      noPrevious: "No hay una versión anterior a la que volver.",
       loadError: "No se pudo cargar el historial de versiones.",
       failed: "No se pudo volver a la versión",
       locked:

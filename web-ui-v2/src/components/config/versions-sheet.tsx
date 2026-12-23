@@ -17,7 +17,7 @@ import type { ConfigVersion } from "@/lib/config-schemas";
 import { formatServerDateTime } from "@/lib/datetime";
 import { FailureNotice } from "./failure-notice";
 import { ConfigSheet, PanelBody, PanelHeader } from "./panel-layout";
-import { CommentField, RestartButton, RestartWarning } from "./publish-parts";
+import { CommentField, InProgress, RestartButton, RestartWarning } from "./publish-parts";
 import { treeKey } from "./tree-lookup";
 import { useConfigWrite } from "./use-config-write";
 
@@ -68,7 +68,7 @@ function RollbackConfirm({
   }
 
   return (
-    <AlertDialog open onOpenChange={(open) => !open && onCancel()}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && onCancel()}>
       <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>
@@ -81,8 +81,9 @@ function RollbackConfirm({
         <RestartWarning online={online} />
         <CommentField value={comment} onChange={setComment} />
         <FailureNotice failure={failure} busy={busy} onUnlock={onLocked} texts={texts} />
+        {busy && <InProgress text={t("config.versions.going", { version: target.version })} />}
         <AlertDialogFooter>
-          <AlertDialogCancel>{t("config.unlock.cancel")}</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{t("config.unlock.cancel")}</AlertDialogCancel>
           <RestartButton
             disabled={busy}
             onConfirm={() => void rollback()}
@@ -94,11 +95,31 @@ function RollbackConfirm({
   );
 }
 
+/**
+ * La versión que se propone tras una que no se aplicó: la más nueva con otra configuración. Si la
+ * vigente es una vuelta atrás, se mira desde antes de la versión a la que volvió: las posteriores
+ * son las que ya se habían descartado.
+ */
+function previousVersion(versions: ConfigVersion[]): ConfigVersion | undefined {
+  const [current] = versions;
+  let origin: ConfigVersion | undefined = current;
+  while (origin?.kind === "rollback") {
+    const source: number | null = origin.source_version;
+    origin = versions.find((version) => version.version === source);
+  }
+  return versions.find(
+    (version) =>
+      version.version < (origin?.version ?? 0) && version.config_hash !== current!.config_hash
+  );
+}
+
 function Version({
   version,
   current,
+  disabled,
   onRollback,
 }: {
+  disabled: boolean;
   version: ConfigVersion;
   current: boolean;
   onRollback: () => void;
@@ -117,7 +138,7 @@ function Version({
       </p>
       {version.comment && <p className="break-words whitespace-pre-wrap">{version.comment}</p>}
       {!current && (
-        <Button type="button" size="sm" variant="outline" onClick={onRollback}>
+        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onRollback}>
           {t("config.versions.rollbackTo", { version: version.version })}
         </Button>
       )}
@@ -141,8 +162,10 @@ export function VersionsSheet({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [target, setTarget] = useState<Target | null>(null);
-  const [offered, setOffered] = useState(false);
+  const [offered, setOffered] = useState<"asked" | "none">();
   const [stale, setStale] = useState<unknown>(null);
+  /** Cuándo se había leído la lista que el central dio por vieja. */
+  const [outdated, setOutdated] = useState<number>();
   const texts = useRollbackTexts();
   const tree = useQuery({ queryKey: treeKey(edge), queryFn: () => configApi.getTree(edge) }).data;
   const query = useQuery({
@@ -152,15 +175,17 @@ export function VersionsSheet({
   });
   const versions = query.data ?? [];
   const current = versions[0]?.version;
+  const reloading = query.isFetching || outdated === query.dataUpdatedAt;
 
   const ask = (version: number) => {
     setStale(null);
     setTarget({ version, expected: current! });
   };
   // Solo con la lista recién leída, y una vez: al cancelar no vuelve a abrirse.
-  if (offerPrevious && !offered && query.isFetchedAfterMount && versions[1]) {
-    setOffered(true);
-    ask(versions[1].version);
+  if (offerPrevious && !offered && query.isFetchedAfterMount && query.isSuccess) {
+    const previous = previousVersion(versions);
+    setOffered(previous ? "asked" : "none");
+    if (previous) ask(previous.version);
   }
 
   return (
@@ -171,6 +196,11 @@ export function VersionsSheet({
       />
       <PanelBody>
         <FailureNotice failure={stale} busy={false} onUnlock={onLocked} texts={texts} />
+        {offered === "none" && (
+          <p role="status" className="text-sm">
+            {t("config.versions.noPrevious")}
+          </p>
+        )}
         {query.isPending && (
           <p className="text-sm text-muted-foreground">{t("config.page.loading")}</p>
         )}
@@ -185,6 +215,7 @@ export function VersionsSheet({
               key={version.version}
               version={version}
               current={version.version === current}
+              disabled={reloading}
               onRollback={() => ask(version.version)}
             />
           ))}
@@ -201,6 +232,7 @@ export function VersionsSheet({
           onStale={(failure) => {
             setTarget(null);
             setStale(failure);
+            setOutdated(query.dataUpdatedAt);
             void queryClient.invalidateQueries({ queryKey: ["config"] });
           }}
         />

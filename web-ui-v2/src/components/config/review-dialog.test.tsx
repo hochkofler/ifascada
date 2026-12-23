@@ -36,6 +36,7 @@ async function openReview() {
 const apply = () => screen.getByRole("button", { name: "Aplicar" });
 const comment = () => screen.getByLabelText("Comentario (opcional)");
 const change = (name: RegExp) => screen.getByRole("group", { name });
+const recheck = () => screen.getByRole("checkbox", { name: "Revisé los cambios nuevos" });
 const reviews = () => central.gets.filter((path) => path.endsWith("/review")).length;
 const failure = (status: number, code: string, extra: object = {}) => ({
   status,
@@ -237,9 +238,13 @@ describe("aplicar", () => {
     await waitFor(() => expect(reviews()).toBe(2));
     expect(dialog).toHaveTextContent("La configuración cambió mientras la revisaba");
     expect(comment()).toHaveValue("IP nueva");
-    await waitFor(() => expect(apply()).toBeEnabled());
+    await waitFor(() => expect(recheck()).toBeInTheDocument());
+    // El botón queda en el mismo lugar: un clic impaciente no publica lo que no se leyó.
+    expect(apply()).toBeDisabled();
+    await userEvent.click(apply());
     expect(central.writes).toHaveLength(1);
 
+    await userEvent.click(recheck());
     await userEvent.click(apply());
 
     await waitFor(() => expect(central.writes).toHaveLength(2));
@@ -277,12 +282,67 @@ describe("aplicar", () => {
     await userEvent.click(apply());
     await waitFor(() => expect(reviews()).toBe(2));
 
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    await waitFor(() => expect(apply()).toBeEnabled());
+    expect(screen.queryByRole("checkbox", { name: /Siemens/ })).not.toBeInTheDocument();
+    await userEvent.click(recheck());
     await userEvent.click(apply());
 
     await waitFor(() => expect(central.writes).toHaveLength(3));
     expect(central.writes[2]!.body).toEqual({ draft_hash: "hash-2", confirm_drivers: false });
+  });
+
+  it("una segunda draft_changed pide marcar la casilla otra vez", async () => {
+    central.replies.push(failure(409, "draft_changed"), failure(409, "draft_changed"));
+    await openReview();
+    central.review = { ...review, draft_hash: "hash-2" };
+    await userEvent.click(apply());
+    await waitFor(() => expect(recheck()).toBeInTheDocument());
+    await userEvent.click(recheck());
+    central.review = { ...review, draft_hash: "hash-3" };
+    await userEvent.click(apply());
+
+    await waitFor(() => expect(reviews()).toBe(3));
+    await waitFor(() => expect(recheck()).not.toBeChecked());
+    expect(apply()).toBeDisabled();
+  });
+
+  it.each([
+    ["confirm_drivers", 409, "el driver que usa esta configuración"],
+    ["unsupported_driver", 422, "no tiene un driver que usa esta configuración"],
+  ])("%s sin la lista de drivers se explica igual", async (code, status, text) => {
+    central.replies.push(failure(status, code));
+    const dialog = await openReview();
+
+    await userEvent.click(apply());
+
+    await waitFor(() => expect(dialog).toHaveTextContent(text));
+    expect(dialog).not.toHaveTextContent("config.review");
+  });
+
+  it.each([
+    ["se acepta", { body: { version: 4, config_hash: "h4" } }],
+    ["se rechaza", failure(503, "busy")],
+  ])("mientras se aplica no se puede cerrar; después %s", async (outcome, reply) => {
+    let answer!: (value: typeof reply) => void;
+    central.replies.push(new Promise((resolve) => (answer = resolve)));
+    const dialog = await openReview();
+
+    await userEvent.click(apply());
+
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Aplicando…");
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    answer(reply);
+    if (outcome === "se acepta") {
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    } else {
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("mensaje de busy");
+      expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }
+    expect(central.writes).toHaveLength(1);
   });
 
   it("unsupported_driver nombra los drivers y no deja aplicar", async () => {

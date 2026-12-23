@@ -1,8 +1,7 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +15,13 @@ import type { ConfigErrorBody, ConfigIssue, EdgeTree } from "@/lib/config-schema
 import { ChangeList } from "./change-list";
 import { toDriverType } from "./connection-patch";
 import { FailureNotice } from "./failure-notice";
-import { CommentField, RestartButton, RestartWarning } from "./publish-parts";
+import {
+  CommentField,
+  ConfirmBox,
+  InProgress,
+  RestartButton,
+  RestartWarning,
+} from "./publish-parts";
 import { findNode, treeKey, type NodeRef } from "./tree-lookup";
 import { useConfigWrite } from "./use-config-write";
 
@@ -33,8 +38,10 @@ function issueNode(tree: EdgeTree, { entity, code }: ConfigIssue): NodeRef | nul
 function IssueList({
   issues,
   tree,
+  busy,
   onOpenIssue,
 }: {
+  busy: boolean;
   issues: ConfigIssue[];
   tree: EdgeTree | undefined;
   onOpenIssue: (node: NodeRef) => void;
@@ -60,6 +67,7 @@ function IssueList({
                   size="sm"
                   variant="outline"
                   aria-label={t("config.review.openNamed", { code: issue.code })}
+                  disabled={busy}
                   onClick={() => onOpenIssue(node)}
                 >
                   {t("config.review.open")}
@@ -87,33 +95,43 @@ function DriverNotice({
   onConfirm: (checked: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const boxId = useId();
   if (error?.code !== "confirm_drivers" && error?.code !== "unsupported_driver") return null;
 
+  const names = error.drivers ?? [];
   const params = {
-    count: error.drivers?.length,
-    drivers: (error.drivers ?? [])
+    count: names.length,
+    drivers: names
       .map((driver) => t(`config.form.connection.drivers.${driver}`, { defaultValue: driver }))
       .join(", "),
   };
+  // Sin la lista se dice lo mismo sin nombrarlos.
+  const text = (key: "unsupported" | "unknown" | "confirm") =>
+    t(`config.review.drivers.${names.length ? key : `${key}Unnamed`}`, params);
+
   if (error.code === "unsupported_driver") {
-    return (
-      <p className="text-sm font-medium text-destructive">
-        {t("config.review.drivers.unsupported", params)}
-      </p>
-    );
+    return <p className="text-sm font-medium text-destructive">{text("unsupported")}</p>;
   }
   return (
     <div role="alert" className="grid gap-2 text-sm">
-      <p>{t("config.review.drivers.unknown", params)}</p>
-      <div className="flex items-start gap-2">
-        <Checkbox
-          id={boxId}
-          checked={confirmed}
-          onCheckedChange={(checked) => onConfirm(checked === true)}
-        />
-        <label htmlFor={boxId}>{t("config.review.drivers.confirm", params)}</label>
-      </div>
+      <p>{text("unknown")}</p>
+      <ConfirmBox checked={confirmed} onChange={onConfirm} label={text("confirm")} />
+    </div>
+  );
+}
+
+/** El borrador cambió: hay que volver a leerlo antes de aplicar. */
+function RedraftNotice({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div role="alert" className="grid gap-2">
+      <p className="text-sm font-medium text-destructive">{t("config.review.draftChanged")}</p>
+      <ConfirmBox checked={checked} onChange={onChange} label={t("config.review.reread")} />
     </div>
   );
 }
@@ -134,6 +152,9 @@ export function ReviewDialog({
   const [comment, setComment] = useState("");
   const [verdict, setVerdict] = useState<Verdict>();
   const [accepted, setAccepted] = useState<string>();
+  /** Tras `draft_changed` hay que marcar que se leyó la revisión nueva. */
+  const [redraft, setRedraft] = useState(false);
+  const [rechecked, setRechecked] = useState<string>();
   const { busy, failure, write } = useConfigWrite(onLocked);
   const tree = useQuery({ queryKey: treeKey(edge), queryFn: () => configApi.getTree(edge) }).data;
   // Fuera de ["config"] y sin refrescos solos: lo que se lee no puede cambiar bajo el botón.
@@ -152,6 +173,7 @@ export function ReviewDialog({
   const needsConfirm = current?.code === "confirm_drivers";
   const confirmed = needsConfirm && accepted === review?.draft_hash;
   const failed = readConfigError(failure)?.code;
+  const reread = redraft && rechecked === review?.draft_hash;
   const canApply =
     !!review &&
     !query.isFetching &&
@@ -160,7 +182,8 @@ export function ReviewDialog({
     review.changes.length > 0 &&
     !issues?.length &&
     current?.code !== "unsupported_driver" &&
-    (!needsConfirm || confirmed);
+    (!needsConfirm || confirmed) &&
+    (!redraft || reread);
 
   async function publish() {
     if (!review) return;
@@ -180,6 +203,10 @@ export function ReviewDialog({
         ) {
           setVerdict({ hash, error: body });
         }
+        if (body?.code === "draft_changed") {
+          setRedraft(true);
+          setRechecked(undefined);
+        }
         if (body?.code === "draft_changed" || body?.code === "nothing_to_publish") {
           void query.refetch();
         }
@@ -190,7 +217,7 @@ export function ReviewDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
         showCloseButton={false}
         className="flex max-h-[90vh] flex-col sm:max-w-2xl"
@@ -220,7 +247,7 @@ export function ReviewDialog({
           )}
           {review && (
             <>
-              <IssueList issues={issues ?? []} tree={tree} onOpenIssue={onOpenIssue} />
+              <IssueList issues={issues ?? []} tree={tree} busy={busy} onOpenIssue={onOpenIssue} />
               <ChangeList changes={review.changes} />
               <CommentField value={comment} onChange={setComment} />
             </>
@@ -230,10 +257,11 @@ export function ReviewDialog({
         {/* Fuera del área con desplazamiento: los avisos quedan a la vista junto al botón. */}
         <div className="grid max-h-[40vh] gap-3 overflow-y-auto">
           <RestartWarning online={tree?.edge.online ?? true} />
-          {failed === "draft_changed" && (
-            <p role="alert" className="text-sm font-medium text-destructive">
-              {t("config.review.draftChanged")}
-            </p>
+          {redraft && (
+            <RedraftNotice
+              checked={reread}
+              onChange={(checked) => setRechecked(checked ? review?.draft_hash : undefined)}
+            />
           )}
           <DriverNotice
             error={current}
@@ -253,8 +281,9 @@ export function ReviewDialog({
           )}
         </div>
 
+        {busy && <InProgress text={t("config.review.applying")} />}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             {t("config.unlock.cancel")}
           </Button>
           <RestartButton

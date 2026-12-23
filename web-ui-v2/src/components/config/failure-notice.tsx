@@ -50,7 +50,7 @@ export function FailureNotice({
     <div role="alert" className="grid justify-items-start gap-2 text-sm text-destructive">
       <p className="font-medium">{title()}</p>
       {!gone && !unauthorized && failure instanceof ApiError && <p>{failure.userMessage}</p>}
-      {stale && (
+      {stale && onReload && (
         <>
           <p>{t("config.form.failure.staleHelp")}</p>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onReload}>
