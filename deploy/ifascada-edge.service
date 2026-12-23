@@ -1,0 +1,47 @@
+[Unit]
+Description=iFascada Edge Agent
+After=network-online.target mosquitto.service
+Wants=network-online.target
+Requires=mosquitto.service
+
+[Service]
+Type=simple
+User=ifascada
+Group=ifascada
+WorkingDirectory=/opt/ifascada
+
+Environment=RUST_LOG=info,edge_agent=info
+Environment=EDGE_RUNTIME_ENV=prod
+Environment=EDGE_MQTT_ENABLED=true
+Environment=EDGE_SITE=planta-santa-cruz
+Environment=EDGE_AGENT=edge-zona-1
+Environment=MQTT_CLIENT_ID=edge-zona-1
+Environment=MQTT_HOST=127.0.0.1
+Environment=MQTT_PORT=1883
+Environment=EDGE_BOOTSTRAP_PATH=/opt/ifascada/config/bootstrap.json
+Environment=MQTT_OUTBOX_PATH=/opt/ifascada/data/mqtt_outbox.db
+Environment=EDGE_TICKET_SEQUENCE_PATH=/opt/ifascada/data/ticket_sequence.db
+Environment=MQTT_OUTBOX_FLUSH_BATCH=50
+Environment=MQTT_OUTBOX_MAX_MESSAGES=10000
+Environment=MQTT_OUTBOX_ACTIVE_KEY_ID=v1
+Environment=MQTT_OUTBOX_ENCRYPTION_SECRET=CHANGE_ME_TO_RANDOM_64_HEX
+Environment=MQTT_OUTBOX_HMAC_SECRET=CHANGE_ME_TO_RANDOM_64_HEX
+Environment=MQTT_HEALTH_PUBLISH_INTERVAL_SECS=30
+Environment=MQTT_HEALTH_OUTBOX_DEPTH_WARN=1000
+Environment=MQTT_HEALTH_OUTBOX_OLDEST_SECS_WARN=300
+Environment=MQTT_ALERT_DEGRADED_STREAK=3
+Environment=MQTT_ALERT_RECOVERED_STREAK=3
+
+ExecStart=/usr/local/bin/edge-agent
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/ifascada/data
+
+[Install]
+WantedBy=multi-user.target

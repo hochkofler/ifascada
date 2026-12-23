@@ -1,0 +1,223 @@
+{
+  "connections": [
+    {
+      "id": "conn_scale_z2_01",
+      "name": "Balanza Zona2 Linea1",
+      "driver_type": "SerialAscii",
+      "timeout_ms": 200,
+      "reconnect_delay_ms": 1000,
+      "max_retries": null,
+      "transport": {
+        "serial": {
+          "port": "/dev/ttyS0",
+          "baud_rate": 9600,
+          "data_bits": 8,
+          "stop_bits": 1,
+          "parity": "N"
+        },
+        "frame": {
+          "mode": "line",
+          "terminator": "\r\n",
+          "max_len": 128
+        },
+        "parser": {
+          "regex": "^\\s*([+-])?\\s*(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)\\s*$",
+          "sign_group": 1,
+          "value_group": 2,
+          "unit_group": 3
+        },
+        "read_timeout_ms": 30,
+        "tag_map": {
+          "tag_scale_z2_01_compound": "scale:compound",
+          "tag_scale_z2_01_raw": "scale:raw"
+        }
+      },
+      "tags": [
+        {
+          "id": "tag_scale_z2_01_compound",
+          "name": "Balanza Z2-L1 Compound",
+          "device_id": "dev_scale_z2_01",
+          "source": "scale:compound",
+          "value_type": "string",
+          "update_mode": "on_change"
+        },
+        {
+          "id": "tag_scale_z2_01_raw",
+          "name": "Balanza Z2-L1 Raw",
+          "device_id": "dev_scale_z2_01",
+          "source": "scale:raw",
+          "value_type": "string",
+          "update_mode": "on_change"
+        }
+      ]
+    },
+    {
+      "id": "conn_scale_z2_02",
+      "name": "Balanza Zona2 Linea2",
+      "driver_type": "SerialAscii",
+      "timeout_ms": 200,
+      "reconnect_delay_ms": 1000,
+      "max_retries": null,
+      "transport": {
+        "serial": {
+          "port": "/dev/ttyS1",
+          "baud_rate": 9600,
+          "data_bits": 8,
+          "stop_bits": 1,
+          "parity": "N"
+        },
+        "frame": {
+          "mode": "line",
+          "terminator": "\r\n",
+          "max_len": 128
+        },
+        "parser": {
+          "regex": "^\\s*([+-])?\\s*(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)\\s*$",
+          "sign_group": 1,
+          "value_group": 2,
+          "unit_group": 3
+        },
+        "read_timeout_ms": 30,
+        "tag_map": {
+          "tag_scale_z2_02_compound": "scale:compound"
+        }
+      },
+      "tags": [
+        {
+          "id": "tag_scale_z2_02_compound",
+          "name": "Balanza Z2-L2 Compound",
+          "device_id": "dev_scale_z2_02",
+          "source": "scale:compound",
+          "value_type": "string",
+          "update_mode": "on_change"
+        }
+      ]
+    },
+    {
+      "id": "conn_scale_z2_03",
+      "name": "Balanza Zona2 Linea3",
+      "driver_type": "SerialAscii",
+      "timeout_ms": 200,
+      "reconnect_delay_ms": 1000,
+      "max_retries": null,
+      "transport": {
+        "serial": {
+          "port": "/dev/ttyUSB0",
+          "baud_rate": 9600,
+          "data_bits": 8,
+          "stop_bits": 1,
+          "parity": "N"
+        },
+        "frame": {
+          "mode": "line",
+          "terminator": "\r\n",
+          "max_len": 128
+        },
+        "parser": {
+          "regex": "^\\s*([+-])?\\s*(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)\\s*$",
+          "sign_group": 1,
+          "value_group": 2,
+          "unit_group": 3
+        },
+        "read_timeout_ms": 30,
+        "tag_map": {
+          "tag_scale_z2_03_compound": "scale:compound"
+        }
+      },
+      "tags": [
+        {
+          "id": "tag_scale_z2_03_compound",
+          "name": "Balanza Z2-L3 Compound",
+          "device_id": "dev_scale_z2_03",
+          "source": "scale:compound",
+          "value_type": "string",
+          "update_mode": "on_change"
+        }
+      ]
+    },
+    {
+      "id": "conn_scale_z2_04",
+      "name": "Balanza Zona2 Linea4",
+      "driver_type": "SerialAscii",
+      "timeout_ms": 200,
+      "reconnect_delay_ms": 1000,
+      "max_retries": null,
+      "transport": {
+        "serial": {
+          "port": "/dev/ttyUSB1",
+          "baud_rate": 9600,
+          "data_bits": 8,
+          "stop_bits": 1,
+          "parity": "N"
+        },
+        "frame": {
+          "mode": "line",
+          "terminator": "\r\n",
+          "max_len": 128
+        },
+        "parser": {
+          "regex": "^\\s*([+-])?\\s*(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)\\s*$",
+          "sign_group": 1,
+          "value_group": 2,
+          "unit_group": 3
+        },
+        "read_timeout_ms": 30,
+        "tag_map": {
+          "tag_scale_z2_04_compound": "scale:compound"
+        }
+      },
+      "tags": [
+        {
+          "id": "tag_scale_z2_04_compound",
+          "name": "Balanza Z2-L4 Compound",
+          "device_id": "dev_scale_z2_04",
+          "source": "scale:compound",
+          "value_type": "string",
+          "update_mode": "on_change"
+        }
+      ]
+    },
+    {
+      "id": "conn_scale_z2_05",
+      "name": "Balanza Zona2 Linea5",
+      "driver_type": "SerialAscii",
+      "timeout_ms": 200,
+      "reconnect_delay_ms": 1000,
+      "max_retries": null,
+      "transport": {
+        "serial": {
+          "port": "/dev/ttyUSB2",
+          "baud_rate": 9600,
+          "data_bits": 8,
+          "stop_bits": 1,
+          "parity": "N"
+        },
+        "frame": {
+          "mode": "line",
+          "terminator": "\r\n",
+          "max_len": 128
+        },
+        "parser": {
+          "regex": "^\\s*([+-])?\\s*(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)\\s*$",
+          "sign_group": 1,
+          "value_group": 2,
+          "unit_group": 3
+        },
+        "read_timeout_ms": 30,
+        "tag_map": {
+          "tag_scale_z2_05_compound": "scale:compound"
+        }
+      },
+      "tags": [
+        {
+          "id": "tag_scale_z2_05_compound",
+          "name": "Balanza Z2-L5 Compound",
+          "device_id": "dev_scale_z2_05",
+          "source": "scale:compound",
+          "value_type": "string",
+          "update_mode": "on_change"
+        }
+      ]
+    }
+  ]
+}
