@@ -7,7 +7,7 @@ export type MessageLevel = "success" | "error" | "warning" | "info";
  * `titleKey`/`params` are kept too in case a consumer wants to re-render it.
  */
 export interface SystemMessage {
-  /** Stable id (crypto.randomUUID). */
+  /** Stable id. */
   id: string;
   level: MessageLevel;
   /** Resolved title text. */

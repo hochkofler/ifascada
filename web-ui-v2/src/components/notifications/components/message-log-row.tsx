@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { CircleCheckIcon, CopyIcon, InfoIcon, OctagonXIcon, TriangleAlertIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/lib/browser";
 import { formatServerDateTime } from "@/lib/datetime";
 import { formatMessageForCopy } from "../format-message-for-copy";
 import { NOTIFICATIONS_NS } from "../i18n";
@@ -31,7 +32,7 @@ export function MessageLogRow({ message }: MessageLogRowProps): ReactElement {
   const Icon = LEVEL_ICON[message.level];
 
   const copyFull = () => {
-    void navigator.clipboard.writeText(
+    void copyText(
       formatMessageForCopy(message, {
         title: t("log.copyField.title"),
         description: t("log.copyField.description"),

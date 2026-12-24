@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Copy, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { createId } from "@/lib/browser";
 import type { DeviceOption } from "./catalog-options";
 import { refKey, tagKey, toRef, type DiagramElement, type TagRef } from "./diagram-model";
 import type { EditorAction } from "./editor-state";
@@ -52,7 +53,7 @@ export function ElementInspector({
                 patchTag(i, field, value);
               }}
               onRemove={() => {
-                patch(`tags-${crypto.randomUUID()}`, { tags: tags.filter((_, j) => j !== i) });
+                patch(`tags-${createId()}`, { tags: tags.filter((_, j) => j !== i) });
               }}
             />
           ))}
@@ -61,7 +62,7 @@ export function ElementInspector({
               devices={devices}
               taken={new Set(tags.map(refKey))}
               onAdd={(ref) => {
-                patch(`tags-${crypto.randomUUID()}`, { tags: [...tags, ref] });
+                patch(`tags-${createId()}`, { tags: [...tags, ref] });
               }}
             />
           )}
@@ -95,7 +96,7 @@ export function ElementInspector({
           variant="outline"
           size="sm"
           onClick={() => {
-            dispatch({ type: "duplicate", id, newId: crypto.randomUUID() });
+            dispatch({ type: "duplicate", id, newId: createId() });
           }}
         >
           <Copy /> {t("diagrams.editor.duplicate")}

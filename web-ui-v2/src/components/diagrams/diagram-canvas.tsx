@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { createId } from "@/lib/browser";
 import { cn } from "@/lib/utils";
 import type { DiagramDefinition, DiagramElement, TagRef } from "./diagram-model";
 import type { EditorAction } from "./editor-state";
@@ -62,7 +63,7 @@ export function DiagramCanvas({
     editing.dispatch({ type: "select", id: el.id });
     const p = toCanvas(svgRef.current, e);
     const [ox, oy] = mode === "move" ? [el.x, el.y] : [el.w, el.h];
-    gesture.current = { id: el.id, mode, key: crypto.randomUUID(), dx: p.x - ox, dy: p.y - oy };
+    gesture.current = { id: el.id, mode, key: createId(), dx: p.x - ox, dy: p.y - oy };
     svgRef.current.setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e: React.PointerEvent) => {
