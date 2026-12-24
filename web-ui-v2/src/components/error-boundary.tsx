@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import i18n from "i18next";
 import { formatMessageForCopy, notify, type SystemMessage } from "@/components/notifications";
+import { copyText } from "@/lib/browser";
 
 interface Props {
   children: ReactNode;
@@ -43,7 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
   private copyDetails = (): void => {
     const { message } = this.state;
     if (!message) return;
-    void navigator.clipboard.writeText(
+    void copyText(
       formatMessageForCopy(message, {
         title: i18n.t(`${COPY_FIELD_LABELS_NS}.title`),
         description: i18n.t(`${COPY_FIELD_LABELS_NS}.description`),

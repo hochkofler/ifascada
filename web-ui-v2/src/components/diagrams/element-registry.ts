@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { createId } from "@/lib/browser";
 import type { DiagramElement } from "./diagram-model";
 import { LevelElement } from "./elements/level-element";
 import { SensorElement } from "./elements/sensor-element";
@@ -68,7 +69,7 @@ export function newElement(
 ): DiagramElement {
   const kind = kindOf(type);
   return {
-    id: crypto.randomUUID(),
+    id: createId(),
     type,
     x: Math.round((canvas.width - kind.size.w) / 20) * 10,
     y: Math.round((canvas.height - kind.size.h) / 20) * 10,

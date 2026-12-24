@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react";
 import i18n from "i18next";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api-error";
+import { createId } from "@/lib/browser";
 import { MessageToastTitle } from "./components/message-toast";
 import { useMessageLogStore } from "./message-log.store";
 import { DURATION_BY_LEVEL } from "./durations";
@@ -72,7 +73,7 @@ function show(level: MessageLevel, titleKey: string, opts?: NotifyOptions): Syst
     ? translate(opts.descriptionKey, opts.params)
     : opts?.description;
   const message: SystemMessage = {
-    id: crypto.randomUUID(),
+    id: createId(),
     level,
     title: translate(titleKey, opts?.params),
     titleKey,
@@ -176,7 +177,7 @@ export const notify = {
     markReported(error);
     const extracted = extractApiError(error);
     const message: SystemMessage = {
-      id: crypto.randomUUID(),
+      id: createId(),
       level: "error",
       title: translate(fallbackTitleKey, opts?.params),
       titleKey: fallbackTitleKey,
@@ -206,7 +207,7 @@ export const notify = {
       if (wasReported(error)) return;
       const extracted = extractApiError(error);
       const message: SystemMessage = {
-        id: crypto.randomUUID(),
+        id: createId(),
         level: "error",
         title: translate(opts.titleKey),
         titleKey: opts.titleKey,

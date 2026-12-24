@@ -31,3 +31,6 @@ if (!Element.prototype.releasePointerCapture) {
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }
+
+// El panel se usa por http y la IP del servidor, donde randomUUID no existe: que las pruebas lo noten.
+Object.defineProperty(globalThis.crypto, "randomUUID", { value: undefined, configurable: true });

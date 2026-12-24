@@ -6,6 +6,7 @@ import { ImagePlus, Undo2 } from "lucide-react";
 import { notify } from "@/components/notifications";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { createId } from "@/lib/browser";
 import type { TagCurrent } from "@/lib/api-client";
 import {
   BACKGROUND_TYPES,
@@ -172,7 +173,7 @@ export function DiagramEditor({
               void background.choose(file).then((height) => {
                 if (height === null) notify.warning("diagrams.editor.badImage");
                 else if (height !== definition.height) {
-                  dispatch({ type: "canvas", patch: { height }, key: crypto.randomUUID() });
+                  dispatch({ type: "canvas", patch: { height }, key: createId() });
                 }
               });
             }}
